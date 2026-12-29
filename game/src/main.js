@@ -1,352 +1,328 @@
-import { chooseAIShot } from './ai.js';
-import { CurlingAudio } from './audio.js';
-import { MATCH, PHYSICS, TEAMS } from './constants.js';
-import { attachInputHandlers } from './input.js';
-import { stepPhysics } from './physics.js';
-import { SheetRenderer } from './renderer.js';
-import { applyShotPreset, getQueryConfig } from './shots.js';
+// Alderwick Curling Hall bootstrap & fixed-timestep 120Hz simulation loop.
+
+import { MATCH, PHYSICS } from './constants.js';
+import { bindHudElements, buildPresetButtons, renderHud } from './hud-controller.js';
+import { stepIcePhysics } from './ice-physics.js';
+import { attachInputController } from './input-controller.js';
 import {
+  beginEnd,
   createMatchState,
-  deliverStone,
-  finishTurnOrEnd,
-  getTotalScore,
-  getWeightLabel,
-  startEnd,
-} from './state.js';
+  deliverStoneFromHack,
+  registerImpactJuice,
+  settleDeliveryOrEnd,
+  updateSweepingState,
+} from './match-state.js';
+import { SheetRenderer } from './sheet-renderer.js';
+import { applyShowcaseScenario, readLaunchQuery } from './showcase-scenarios.js';
+import { planSkipShot } from './skip-ai.js';
+import { SoundEngine } from './sound-engine.js';
 
 const canvas = document.getElementById('game');
-const statusEl = document.getElementById('status');
 const renderer = new SheetRenderer(canvas);
-const audio = new CurlingAudio();
+const sound = new SoundEngine();
+const ui = bindHudElements();
 
-const ui = {
-  modeLabel: document.getElementById('mode-label'),
-  rowRed: document.getElementById('row-red'),
-  rowYellow: document.getElementById('row-yellow'),
-  hammerRed: document.getElementById('hammer-red'),
-  hammerYellow: document.getElementById('hammer-yellow'),
-  stonesRed: document.getElementById('stones-red'),
-  stonesYellow: document.getElementById('stones-yellow'),
-  totalRed: document.getElementById('total-red'),
-  totalYellow: document.getElementById('total-yellow'),
-  hudEnd: document.getElementById('hud-end'),
-  hudTurn: document.getElementById('hud-turn'),
-  btnSound: document.getElementById('btn-sound'),
-  btnMode: document.getElementById('btn-mode'),
-  btnRestart: document.getElementById('btn-restart'),
-  titleOverlay: document.getElementById('title-overlay'),
-  endOverlay: document.getElementById('end-overlay'),
-  endBadge: document.getElementById('end-badge'),
-  endTitle: document.getElementById('end-title'),
-  endSubtitle: document.getElementById('end-subtitle'),
-  endSummary: document.getElementById('end-stones-summary'),
-  btnPlayAI: document.getElementById('btn-play-ai'),
-  btnPlay2P: document.getElementById('btn-play-2p'),
-  btnNextEnd: document.getElementById('btn-next-end'),
-  weightSlider: document.getElementById('weight-slider'),
-  weightReadout: document.getElementById('weight-readout'),
-  btnSpinCCW: document.getElementById('btn-spin-ccw'),
-  btnSpinCW: document.getElementById('btn-spin-cw'),
-  aimReadout: document.getElementById('aim-readout'),
-  btnThrow: document.getElementById('btn-throw'),
-  btnSweep: document.getElementById('btn-sweep'),
-  bannerToast: document.getElementById('banner-toast'),
-};
+const launch = readLaunchQuery();
+let state = createMatchState('1p', launch.seed);
+let aiTimerId = null;
 
-const query = getQueryConfig();
-let state = createMatchState('1p', query.seed);
-let aiTimer = null;
-
-function syncUI() {
-  ui.modeLabel.textContent =
-    state.mode === '1p' ? `1P vs AI · ${MATCH.ends}-End Match` : `2P Local · ${MATCH.ends}-End Match`;
-  ui.btnMode.textContent = state.mode === '1p' ? '1P vs AI' : '2P Local';
-
-  // End-by-end scoreboard cells
-  const redCells = ui.rowRed.querySelectorAll('.end-cell');
-  const yellowCells = ui.rowYellow.querySelectorAll('.end-cell');
-  for (let i = 0; i < MATCH.ends; i++) {
-    redCells[i].textContent = state.scores.red[i] === null ? '-' : String(state.scores.red[i]);
-    yellowCells[i].textContent = state.scores.yellow[i] === null ? '-' : String(state.scores.yellow[i]);
-  }
-  ui.totalRed.textContent = String(getTotalScore(state.scores.red));
-  ui.totalYellow.textContent = String(getTotalScore(state.scores.yellow));
-
-  ui.hammerRed.classList.toggle('hidden', state.hammer !== 'red');
-  ui.hammerYellow.classList.toggle('hidden', state.hammer !== 'yellow');
-
-  renderPips(ui.stonesRed, 'red', state.stonesRemaining.red);
-  renderPips(ui.stonesYellow, 'yellow', state.stonesRemaining.yellow);
-
-  ui.hudEnd.textContent = `${state.end} / ${MATCH.ends}`;
-  ui.hudTurn.textContent = TEAMS[state.currentTeam].name;
-  ui.hudTurn.className = `meta-value ${state.currentTeam === 'red' ? 'red-text' : 'yellow-text'}`;
-
-  ui.weightSlider.value = String(Math.round(state.weight));
-  ui.weightSlider.disabled = state.phase !== 'aiming' || state.isAITurn;
-  ui.weightReadout.textContent = `${Math.round(state.weight)}% · ${getWeightLabel(state.weight)}`;
-
-  ui.btnSpinCCW.classList.toggle('active', state.curlDir === -1);
-  ui.btnSpinCW.classList.toggle('active', state.curlDir === 1);
-
-  const deg = (state.aimAngle * 180) / Math.PI;
-  const side = Math.abs(deg) < 0.25 ? 'Center' : deg < 0 ? 'Left' : 'Right';
-  ui.aimReadout.textContent = `${deg >= 0 ? '+' : ''}${deg.toFixed(1)}° ${side}`;
-
-  ui.btnThrow.classList.toggle('hidden', state.phase === 'sliding');
-  ui.btnThrow.disabled = state.phase !== 'aiming' || state.isAITurn;
-  ui.btnSweep.classList.toggle('hidden', state.phase !== 'sliding' || state.isAITurn);
-
-  ui.titleOverlay.classList.toggle('hidden', state.phase !== 'title');
-  const showEndModal = state.phase === 'scoring' || state.phase === 'gameover';
-  ui.endOverlay.classList.toggle('hidden', !showEndModal);
-
-  if (showEndModal && state.lastEndResult) {
-    const { team, points, nextHammer } = state.lastEndResult;
-    const redTot = getTotalScore(state.scores.red);
-    const yellowTot = getTotalScore(state.scores.yellow);
-
-    if (state.phase === 'gameover') {
-      ui.endBadge.textContent = 'FINAL RESULT';
-      if (redTot === yellowTot) ui.endTitle.textContent = `Draw Match (${redTot} – ${yellowTot})`;
-      else ui.endTitle.textContent = `${redTot > yellowTot ? 'Crimson' : 'Glacier'} Wins ${Math.max(redTot, yellowTot)} – ${Math.min(redTot, yellowTot)}!`;
-      ui.endSubtitle.textContent = 'Complete 4-end match finished.';
-      ui.btnNextEnd.textContent = 'Play New Match';
-    } else {
-      ui.endBadge.textContent = `END ${state.end} COMPLETE`;
-      ui.endTitle.textContent = team ? `${TEAMS[team].name} Scores ${points}!` : 'Blank End (0 – 0)';
-      ui.endSubtitle.textContent = `${TEAMS[nextHammer].name} holds the Hammer for End ${state.end + 1}.`;
-      ui.btnNextEnd.textContent = `Start End ${state.end + 1}`;
-    }
-    ui.endSummary.textContent = `Match Score: CRIMSON ${redTot}  —  GLACIER ${yellowTot}`;
-  }
-
-  if (state.banner) {
-    ui.bannerToast.textContent = state.banner;
-    ui.bannerToast.classList.remove('hidden');
-  } else {
-    ui.bannerToast.classList.add('hidden');
-  }
-
-  statusEl.textContent = `End ${state.end} of ${MATCH.ends}, ${TEAMS[state.currentTeam].name} turn, ${state.phase}`;
+function syncAllUI() {
+  renderHud(ui, state);
 }
 
-function renderPips(container, team, remaining) {
-  container.innerHTML = '';
-  for (let i = 0; i < MATCH.stonesPerTeam; i++) {
-    const dot = document.createElement('span');
-    dot.className = `pip ${team}${i >= remaining ? ' used' : ''}`;
-    container.appendChild(dot);
-  }
-}
-
-function scheduleAITurnIfNeeded() {
-  if (aiTimer) {
-    clearTimeout(aiTimer);
-    aiTimer = null;
+function scheduleSkipAITurn() {
+  if (aiTimerId) {
+    clearTimeout(aiTimerId);
+    aiTimerId = null;
   }
   if (state.phase !== 'aiming' || !state.isAITurn || state.frozenShot) return;
 
-  state.banner = 'GLACIER AI is reading the ice…';
-  state.bannerTimer = 1.2;
-  syncUI();
+  state.banner = 'AMBER SKIP READING THE ICE…';
+  state.bannerSub = 'Evaluating hammer, guards, and house geometry';
+  state.bannerTimer = 1.4;
+  syncAllUI();
 
-  aiTimer = setTimeout(() => {
+  aiTimerId = setTimeout(() => {
     if (state.phase !== 'aiming' || !state.isAITurn) return;
-    const plan = chooseAIShot(
+    const plan = planSkipShot(
       state.stones,
       'yellow',
       state.hammer === 'yellow',
       state.stonesRemaining.yellow,
-      state.rng
+      state.stonesThrownInEnd,
+      state.rng,
+      true
     );
     state.aimAngle = plan.aimAngle;
     state.weight = plan.weight;
     state.curlDir = plan.curlDir;
-    state.banner = `GLACIER AI: ${plan.intent}`;
-    state.bannerTimer = 2.0;
-    deliverStone(state);
-    syncUI();
-  }, 650);
+    state.banner = `AMBER SKIP: ${plan.intent.toUpperCase()}`;
+    state.bannerSub = `${Math.round(plan.weight)}% · ${plan.curlDir < 0 ? 'Out-Turn' : 'In-Turn'}`;
+    state.bannerTimer = 2.2;
+    sound.playRelease();
+    deliverStoneFromHack(state, plan.intent);
+    syncAllUI();
+  }, 620);
 }
 
-function handleThrow() {
-  if (deliverStone(state)) {
-    syncUI();
+function handleDeliver() {
+  if (state.phase !== 'aiming' || state.isAITurn) return;
+  sound.playRelease();
+  if (deliverStoneFromHack(state)) {
+    state.banner = '';
+    state.bannerSub = '';
+    syncAllUI();
   }
 }
 
-function startNewMatch(mode) {
-  if (aiTimer) clearTimeout(aiTimer);
-  state = createMatchState(mode, query.seed);
-  state.frozenShot = false;
-  startEnd(state);
-  syncUI();
-  scheduleAITurnIfNeeded();
+function handleToggleSkipHint() {
+  if (state.phase !== 'aiming' || state.isAITurn) return;
+  state.showSkipHint = !state.showSkipHint;
+  if (state.showSkipHint) {
+    state.skipHint = planSkipShot(
+      state.stones,
+      state.currentTeam,
+      state.hammer === state.currentTeam,
+      state.stonesRemaining[state.currentTeam],
+      state.stonesThrownInEnd,
+      state.rng,
+      false
+    );
+    state.banner = `SKIP HINT: ${state.skipHint.intent.toUpperCase()}`;
+    state.bannerSub = `Recommended ${Math.round(state.skipHint.weight)}% · ${state.skipHint.curlDir < 0 ? 'Out-Turn (Q)' : 'In-Turn (E)'}`;
+    state.bannerTimer = 3.2;
+  } else {
+    state.skipHint = null;
+  }
+  syncAllUI();
 }
 
-// Wire DOM controls
+function startNewMatch(mode) {
+  if (aiTimerId) clearTimeout(aiTimerId);
+  state = createMatchState(mode, launch.seed);
+  state.frozenShot = false;
+  beginEnd(state);
+  syncAllUI();
+  scheduleSkipAITurn();
+}
+
+// Wire quick weight preset buttons
+buildPresetButtons(ui.presetButtonsWrap, (targetWeight) => {
+  if (state.phase !== 'aiming' || state.isAITurn) return;
+  sound.unlock();
+  state.weight = targetWeight;
+  syncAllUI();
+});
+
+// Wire top scoreboard & overlay controls
 ui.btnPlayAI.addEventListener('click', () => {
-  audio.unlock();
+  sound.unlock();
   startNewMatch('1p');
 });
 
 ui.btnPlay2P.addEventListener('click', () => {
-  audio.unlock();
+  sound.unlock();
   startNewMatch('2p');
 });
 
 ui.btnMode.addEventListener('click', () => {
-  audio.unlock();
+  sound.unlock();
   startNewMatch(state.mode === '1p' ? '2p' : '1p');
 });
 
 ui.btnRestart.addEventListener('click', () => {
-  audio.unlock();
+  sound.unlock();
   startNewMatch(state.mode);
 });
 
 ui.btnSound.addEventListener('click', () => {
-  audio.unlock();
-  audio.setEnabled(!audio.enabled);
-  ui.btnSound.textContent = audio.enabled ? '🔊' : '🔇';
+  sound.unlock();
+  sound.setEnabled(!sound.enabled);
+  ui.btnSound.textContent = sound.enabled ? '🔊' : '🔇';
+});
+
+ui.btnSkipHint.addEventListener('click', () => {
+  sound.unlock();
+  handleToggleSkipHint();
 });
 
 ui.weightSlider.addEventListener('input', (e) => {
   if (state.phase !== 'aiming' || state.isAITurn) return;
   state.weight = Number(e.target.value);
-  syncUI();
+  syncAllUI();
 });
 
 ui.btnSpinCCW.addEventListener('click', () => {
   if (state.phase !== 'aiming' || state.isAITurn) return;
   state.curlDir = -1;
-  syncUI();
+  syncAllUI();
 });
 
 ui.btnSpinCW.addEventListener('click', () => {
   if (state.phase !== 'aiming' || state.isAITurn) return;
   state.curlDir = 1;
-  syncUI();
+  syncAllUI();
 });
 
-ui.btnThrow.addEventListener('click', () => {
-  audio.unlock();
-  handleThrow();
+ui.btnDeliver.addEventListener('click', () => {
+  sound.unlock();
+  handleDeliver();
 });
 
 ui.btnSweep.addEventListener('pointerdown', () => {
-  audio.unlock();
-  if (state.phase === 'sliding' && !state.isAITurn) state.sweeping = true;
+  sound.unlock();
+  if (state.phase === 'sliding' && !state.isAITurn) {
+    state.sweeping = true;
+    syncAllUI();
+  }
 });
+
 window.addEventListener('pointerup', () => {
-  if (state.sweeping && !state.frozenShot) state.sweeping = false;
+  if (state.sweeping && !state.frozenShot) {
+    state.sweeping = false;
+    syncAllUI();
+  }
 });
 
 ui.btnNextEnd.addEventListener('click', () => {
-  audio.unlock();
+  sound.unlock();
   if (state.phase === 'gameover') {
     startNewMatch(state.mode);
   } else if (state.phase === 'scoring') {
     state.end++;
-    startEnd(state);
-    syncUI();
-    scheduleAITurnIfNeeded();
+    beginEnd(state);
+    syncAllUI();
+    scheduleSkipAITurn();
   }
 });
 
-const pollKeys = attachInputHandlers({
+const pollContinuousInput = attachInputController({
   canvas,
   renderer,
   getState: () => state,
-  onThrow: handleThrow,
+  onDeliver: handleDeliver,
   onSweepChange: (active) => {
     if (state.phase === 'sliding' && !state.isAITurn) {
       state.sweeping = active;
+      syncAllUI();
     }
   },
-  onStateChange: syncUI,
-  onUnlockAudio: () => audio.unlock(),
+  onToggleSkipHint: handleToggleSkipHint,
+  onStateChange: syncAllUI,
+  onUnlockAudio: () => sound.unlock(),
 });
 
-// Apply ?shot=start|play|end if present for deterministic screenshot capture
-if (query.shot) {
-  state.frozenShot = applyShotPreset(state, query.shot);
+// Boot either deterministic showcase scenario (?shot=...) or interactive live curling match
+if (launch.shot) {
+  state.frozenShot = applyShowcaseScenario(state, launch.shot);
 } else {
-  // Interactive default opens on title menu
-  applyShotPreset(state, 'start');
+  applyShowcaseScenario(state, 'cover');
+  state.phase = 'title';
   state.frozenShot = false;
+  state.banner = '';
+  state.bannerSub = '';
 }
-syncUI();
+syncAllUI();
 
-let lastTime = performance.now();
-let accumulator = 0;
+let lastFrameMs = performance.now();
+let physicsAccumulator = 0;
+let hudRefreshTimer = 0;
 
-function tick(now) {
-  const frameDt = Math.min(0.05, (now - lastTime) / 1000);
-  lastTime = now;
+function gameLoop(nowMs) {
+  const realDt = Math.min(0.05, (nowMs - lastFrameMs) / 1000);
+  lastFrameMs = nowMs;
 
   if (!state.frozenShot) {
-    pollKeys(frameDt);
+    state.elapsedTime += realDt;
+
+    // Decay camera trauma in real time even during micro hit-stop
+    if (state.cameraTrauma > 0) {
+      state.cameraTrauma = Math.max(0, state.cameraTrauma - realDt * 2.1);
+    }
+
+    pollContinuousInput(realDt);
 
     if (state.bannerTimer > 0) {
-      state.bannerTimer -= frameDt;
+      state.bannerTimer -= realDt;
       if (state.bannerTimer <= 0) {
         state.banner = '';
-        syncUI();
+        state.bannerSub = '';
+        syncAllUI();
       }
+    }
+
+    // Brief granite impact hit-stop for tactile punch without feeling laggy
+    let simDt = realDt;
+    if (state.hitStopTimer > 0) {
+      state.hitStopTimer = Math.max(0, state.hitStopTimer - realDt);
+      simDt = realDt * 0.12;
     }
 
     if (state.phase === 'sliding') {
-      accumulator += frameDt;
-      let stillMoving = true;
-      while (accumulator >= PHYSICS.dt) {
-        stillMoving = stepPhysics(state.stones, PHYSICS.dt, {
-          sweeping: state.sweeping,
-          sweepPos: state.sweepPos,
+      updateSweepingState(state, simDt);
+      physicsAccumulator += simDt;
+      let anyMoving = true;
+
+      while (physicsAccumulator >= PHYSICS.dt) {
+        anyMoving = stepIcePhysics(state.stones, PHYSICS.dt, {
+          activeStoneId: state.activeStoneId,
+          sweepIntensity: state.sweepIntensity,
           onCollision: (hit) => {
-            audio.playCollision(hit.intensity);
-            state.impacts.push({ x: hit.x, y: hit.y, life: 1.0 });
+            sound.playGraniteCollision(hit.intensity);
+            registerImpactJuice(state, hit);
           },
         });
-        accumulator -= PHYSICS.dt;
+        physicsAccumulator -= PHYSICS.dt;
       }
 
       const active = state.stones.find((s) => s.id === state.activeStoneId);
-      if (active && active.moving) {
-        audio.updateSlide(Math.hypot(active.vx, active.vy));
-        if (state.sweeping) {
-          audio.playSweep();
-          const lastPt = state.brushTrail[state.brushTrail.length - 1];
-          if (!lastPt || Math.hypot(active.x - lastPt.x, active.y - lastPt.y) > 0.22) {
-            state.brushTrail.push({ x: active.x, y: active.y, life: 1.0 });
-          }
+      if (active && active.moving && !active.outOfPlay) {
+        sound.updateStoneSlide(Math.hypot(active.vx, active.vy));
+        if (state.sweeping && state.sweepStamina > 1) {
+          sound.playSweepStroke();
         }
       } else {
-        audio.updateSlide(0);
+        sound.updateStoneSlide(0);
       }
 
-      if (!stillMoving) {
-        audio.updateSlide(0);
-        const outcome = finishTurnOrEnd(state);
+      hudRefreshTimer += realDt;
+      if (hudRefreshTimer >= 0.08) {
+        hudRefreshTimer = 0;
+        syncAllUI();
+      }
+
+      if (!anyMoving) {
+        sound.updateStoneSlide(0);
+        const outcome = settleDeliveryOrEnd(state);
         if (outcome === 'end_complete') {
-          audio.playEndChime(state.lastEndResult ? state.lastEndResult.points : 0);
+          sound.playEndFanfare(state.lastEndResult ? state.lastEndResult.points : 0);
         }
-        syncUI();
-        scheduleAITurnIfNeeded();
+        syncAllUI();
+        scheduleSkipAITurn();
       }
     }
 
-    // Fade brush trail & impact rings
-    for (const pt of state.brushTrail) pt.life = Math.max(0.15, pt.life - frameDt * 0.25);
+    // Animate frost particles, impact rings, and gentle sweep-glaze cooling
+    for (const m of state.sweepMarks) {
+      m.life = Math.max(0.18, m.life - realDt * 0.12);
+    }
     for (let i = state.impacts.length - 1; i >= 0; i--) {
-      state.impacts[i].life -= frameDt * 2.4;
+      state.impacts[i].life -= realDt * 2.2;
       if (state.impacts[i].life <= 0) state.impacts.splice(i, 1);
+    }
+    for (let i = state.frostParticles.length - 1; i >= 0; i--) {
+      const p = state.frostParticles[i];
+      p.x += p.vx * realDt;
+      p.y += p.vy * realDt;
+      p.vx *= 0.94;
+      p.vy *= 0.94;
+      p.life -= realDt * 1.8;
+      if (p.life <= 0) state.frostParticles.splice(i, 1);
     }
   }
 
   renderer.render(state);
-  requestAnimationFrame(tick);
+  requestAnimationFrame(gameLoop);
 }
 
-requestAnimationFrame(tick);
+requestAnimationFrame(gameLoop);

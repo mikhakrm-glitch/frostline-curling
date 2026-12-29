@@ -3,17 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Frostline Curling — Sheet A</title>
+<title>Alderwick Curling Hall — Sheet 3</title>
 <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
 <div id="app">
-  <header id="scoreboard" aria-label="Curling Scoreboard">
+  <header id="scoreboard" aria-label="Alderwick Curling Hall Scoreboard">
     <div class="brand">
-      <span class="club-badge">SHEET A</span>
+      <div class="club-crest" aria-hidden="true"><span>A</span></div>
       <div class="brand-text">
-        <h1>FROSTLINE CURLING</h1>
-        <span id="mode-label" class="subtitle">1P vs AI · 4-End Match</span>
+        <h1>ALDERWICK CURLING HALL</h1>
+        <span id="mode-label" class="subtitle">SHEET 3 · 1P vs Skip AI · 4-End Match</span>
       </div>
     </div>
 
@@ -30,21 +30,21 @@
           <tr id="row-red" class="team-row">
             <td class="team-cell">
               <span class="stone-dot red"></span>
-              <span id="name-red">CRIMSON</span>
-              <span id="hammer-red" class="hammer-badge" title="Hammer (Last Stone)">🔨</span>
-              <span id="stones-red" class="stones-pips"></span>
+              <span class="team-name">CRIMSON</span>
+              <span id="hammer-red" class="hammer-badge hidden" title="Hammer — Last Stone Advantage">🔨 HAMMER</span>
+              <span id="stones-red" class="stones-pips" aria-label="Crimson stones remaining"></span>
             </td>
-            <td class="end-cell">-</td><td class="end-cell">-</td><td class="end-cell">-</td><td class="end-cell">-</td>
+            <td class="end-cell">·</td><td class="end-cell">·</td><td class="end-cell">·</td><td class="end-cell">·</td>
             <td id="total-red" class="total-col">0</td>
           </tr>
           <tr id="row-yellow" class="team-row">
             <td class="team-cell">
               <span class="stone-dot yellow"></span>
-              <span id="name-yellow">GLACIER</span>
-              <span id="hammer-yellow" class="hammer-badge hidden" title="Hammer (Last Stone)">🔨</span>
-              <span id="stones-yellow" class="stones-pips"></span>
+              <span class="team-name">AMBER</span>
+              <span id="hammer-yellow" class="hammer-badge" title="Hammer — Last Stone Advantage">🔨 HAMMER</span>
+              <span id="stones-yellow" class="stones-pips" aria-label="Amber stones remaining"></span>
             </td>
-            <td class="end-cell">-</td><td class="end-cell">-</td><td class="end-cell">-</td><td class="end-cell">-</td>
+            <td class="end-cell">·</td><td class="end-cell">·</td><td class="end-cell">·</td><td class="end-cell">·</td>
             <td id="total-yellow" class="total-col">0</td>
           </tr>
         </tbody>
@@ -57,74 +57,108 @@
         <span id="hud-end" class="meta-value">1 / 4</span>
       </div>
       <div class="meta-pill">
-        <span class="meta-label">TURN</span>
+        <span class="meta-label">DELIVERY</span>
         <span id="hud-turn" class="meta-value red-text">CRIMSON</span>
       </div>
       <button id="btn-sound" class="icon-btn" type="button" title="Toggle Sound">🔊</button>
       <button id="btn-mode" class="pill-btn" type="button" title="Switch 1P / 2P">1P vs AI</button>
-      <button id="btn-restart" class="pill-btn" type="button" title="New Match">New</button>
+      <button id="btn-restart" class="pill-btn" type="button" title="Start New Match">New</button>
     </div>
   </header>
 
   <main id="rink-stage">
-    <canvas id="game" aria-label="Top-down curling sheet"></canvas>
+    <canvas id="game" aria-label="Top-down curling sheet and overhead house camera"></canvas>
 
-    <div id="banner-toast" class="banner-toast hidden" aria-live="polite"></div>
+    <div id="banner-toast" class="banner-toast hidden" aria-live="polite">
+      <div id="banner-title" class="banner-title"></div>
+      <div id="banner-sub" class="banner-sub"></div>
+    </div>
 
-    <section id="title-overlay" class="modal-overlay hidden" aria-label="Start Menu">
-      <div class="modal-card">
-        <div class="modal-crest">🥌 FROSTLINE CURLING CLUB</div>
-        <h2>Precision on Pebble Ice</h2>
-        <p class="modal-desc">
-          Outsmart your rival across 4 ends. Place guards, draw to the button, or deliver a heavy takeout. Hold <strong>Space</strong> or <strong>Mouse</strong> while sliding to sweep the ice!
-        </p>
-        <div class="controls-grid">
-          <div><span>Aim</span><strong>Mouse / A D / ← →</strong></div>
-          <div><span>Weight</span><strong>Wheel / W S / ↑ ↓</strong></div>
-          <div><span>Curl Spin</span><strong>Q / E or Toggle</strong></div>
-          <div><span>Throw / Sweep</span><strong>Click or Space</strong></div>
+    <aside id="telemetry-dock" aria-label="Skip's Broadcast Telemetry">
+      <div class="dock-card">
+        <div class="dock-header">
+          <span class="dock-title">HOUSE CALIPER</span>
+          <span id="house-leader-badge" class="leader-badge neutral">HOUSE OPEN · 0</span>
         </div>
-        <div class="modal-actions">
-          <button id="btn-play-ai" class="primary-btn" type="button">Play 1P vs AI</button>
-          <button id="btn-play-2p" class="secondary-btn" type="button">Play 2P Local</button>
-        </div>
+        <div id="house-rank-list" class="rank-list"></div>
       </div>
-    </section>
 
-    <section id="end-overlay" class="modal-overlay hidden" aria-label="End Summary">
-      <div class="modal-card">
-        <div id="end-badge" class="modal-crest">END COMPLETE</div>
-        <h2 id="end-title">Crimson Scores 2!</h2>
-        <p id="end-subtitle" class="modal-desc">Glacier receives the Hammer for the next end.</p>
-        <div id="end-stones-summary" class="end-summary-box"></div>
-        <div class="modal-actions">
-          <button id="btn-next-end" class="primary-btn" type="button">Start Next End</button>
+      <div class="dock-card">
+        <div class="dock-header">
+          <span class="dock-title">SWEEP &amp; ICE LINE</span>
+          <span id="fgz-pill" class="fgz-pill active">FGZ ACTIVE · ROCK 1/5</span>
+        </div>
+        <div class="sweep-meter-track">
+          <div id="sweep-meter-bar" class="sweep-meter-fill" style="width:0%"></div>
+        </div>
+        <div id="sweep-meter-text" class="sweep-meter-text">Hold Space / Mouse while sliding to bend line</div>
+      </div>
+
+      <div id="dock-play-section" class="dock-card dock-tactics">
+        <div class="dock-header">
+          <span class="dock-title">SHOT CALLS</span>
+          <button id="btn-skip-hint" class="hint-btn" type="button" title="Toggle Skip's Tactical Line (H)">Skip Hint (H)</button>
+        </div>
+        <div id="preset-buttons" class="preset-grid"></div>
+        <div id="shot-log-list" class="shot-log"></div>
+      </div>
+
+      <div id="dock-end-card" class="dock-card dock-end-card hidden" aria-live="polite">
+        <div id="end-card-tag" class="end-tag">END COMPLETE</div>
+        <h2 id="end-card-title">CRIMSON SCORES 2!</h2>
+        <p id="end-card-sub" class="end-sub">Hammer passes to AMBER for End 4.</p>
+        <div id="end-card-scoreline" class="end-scoreline">MATCH SCORE · CRIMSON 4 — AMBER 2</div>
+        <button id="btn-next-end" class="next-end-btn" type="button">Start Next End →</button>
+      </div>
+    </aside>
+
+    <section id="start-ribbon" class="start-ribbon hidden" aria-label="Match Launch">
+      <div class="start-ribbon-card">
+        <div class="start-ribbon-head">
+          <span class="ribbon-tag">ALDERWICK CURLING HALL · SHEET 3</span>
+          <h2>Authentic Pebble-Ice Curling</h2>
+          <p>Place guards in the 5-rock Free Guard Zone, bend your draw with live sweeping, or play a heavy Hit &amp; Roll with Hammer.</p>
+        </div>
+        <div class="start-ribbon-keys">
+          <span><strong>Aim</strong> Mouse / A D</span>
+          <span><strong>Weight</strong> Wheel / W S / 1–5</span>
+          <span><strong>Spin</strong> Q / E</span>
+          <span><strong>Throw &amp; Sweep</strong> Click / Space</span>
+        </div>
+        <div class="start-ribbon-actions">
+          <button id="btn-play-ai" class="primary-btn" type="button">Play 1P vs Skip AI</button>
+          <button id="btn-play-2p" class="secondary-btn" type="button">Play 2P Local</button>
         </div>
       </div>
     </section>
   </main>
 
   <footer id="controls-bar" aria-label="Delivery Controls">
-    <div class="control-group">
-      <label for="weight-slider">WEIGHT <span id="weight-readout" class="mono">62% · Draw</span></label>
-      <input id="weight-slider" type="range" min="15" max="100" value="62">
+    <div class="control-group weight-group">
+      <label for="weight-slider">WEIGHT <span id="weight-readout" class="mono">59% · Button Draw</span></label>
+      <input id="weight-slider" type="range" min="15" max="100" value="59">
     </div>
 
     <div class="control-group">
-      <span class="ctrl-label">CURL SPIN</span>
+      <span class="ctrl-label">CURL SPIN (Q / E)</span>
       <div class="spin-toggle">
         <button id="btn-spin-ccw" class="spin-btn active" type="button">↺ Out-Turn</button>
         <button id="btn-spin-cw" class="spin-btn" type="button">↻ In-Turn</button>
       </div>
     </div>
 
-    <div class="control-group aim-readout-group">
-      <span class="ctrl-label">LINE</span>
-      <span id="aim-readout" class="mono">0.0° Center</span>
+    <div class="control-group">
+      <span class="ctrl-label">DELIVERY LINE</span>
+      <span id="aim-readout" class="mono">+0.0° Center</span>
+    </div>
+
+    <div class="control-group stamina-group">
+      <span class="ctrl-label">SWEEP STAMINA <span id="stamina-text" class="mono">100%</span></span>
+      <div class="stamina-track"><div id="stamina-bar" class="stamina-fill" style="width:100%"></div></div>
     </div>
 
     <div class="control-group action-group">
-      <button id="btn-throw" class="throw-btn" type="button">Deliver Stone (Space)</button>
+      <button id="btn-deliver" class="deliver-btn" type="button">Deliver Stone (Space)</button>
       <button id="btn-sweep" class="sweep-btn hidden" type="button">🧹 Hold to Sweep!</button>
     </div>
   </footer>

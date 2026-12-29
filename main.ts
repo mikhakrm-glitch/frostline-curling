@@ -1,4 +1,4 @@
-// Frostline Curling — make.fun best-curling-game entry (Node 22, standard library only).
+// Alderwick Curling Hall — make.fun best-curling-game entry (Node 22, standard library only).
 // Copies game/ and screenshots/ to /output and writes /output/dossier.json via vendor/makefun-game.ts.
 // Serve locally with `node serve.ts`, then open http://localhost:8080.
 // Outside the grader's container, MAKEFUN_OUTPUT_DIR stands in for /output:
