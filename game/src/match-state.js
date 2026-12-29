@@ -8,6 +8,7 @@ import {
   resolveEndScoring,
 } from './curling-rules.js';
 import { createStone, predictShotTrajectory, weightToDeliverySpeed } from './ice-physics.js';
+import { archivePolishLaneForEnd, recordSweepPolishMark } from './sweeping-melts-pebble-line.js';
 
 /** Deterministic Mulberry32 PRNG for repeatable AI and showcase matches. */
 export function createSeededRng(seed = 1) {
@@ -50,6 +51,10 @@ export function createMatchState(mode = '1p', seed = 1) {
     sweepStamina: PHYSICS.sweepMaxStamina,
     sweepPos: null,
     sweepMarks: [],
+    polishedLanes: [],
+    totalSweptMeters: 0,
+    tacticalPlans: [],
+    comparePlanPath: null,
     unsweptReferencePath: [],
     actualDeliveryPath: [],
     frostParticles: [],
@@ -85,12 +90,15 @@ export function getTeamTotalScore(scoresArr) {
 export function beginEnd(state) {
   state.stones = [];
   state.sweepMarks = [];
+  state.polishedLanes = [];
+  state.comparePlanPath = null;
   state.unsweptReferencePath = [];
   state.actualDeliveryPath = [];
   state.frostParticles = [];
   state.impacts = [];
   state.activeStoneId = null;
   state.preShotSnapshot = null;
+  archivePolishLaneForEnd(state.polishedLanes, state.sweepMarks, state.currentTeam);
   state.sweeping = false;
   state.sweepIntensity = 0;
   state.sweepStamina = PHYSICS.sweepMaxStamina;
@@ -149,6 +157,7 @@ export function deliverStoneFromHack(state, shotIntent = null) {
   state.activeStoneId = id;
   state.actualDeliveryPath = [{ x: stone.x, y: stone.y }];
   state.sweepMarks = [];
+  archivePolishLaneForEnd(state.polishedLanes, state.sweepMarks, state.currentTeam);
   state.sweeping = false;
   state.sweepIntensity = 0;
   state.sweepStamina = PHYSICS.sweepMaxStamina;
@@ -209,33 +218,17 @@ export function updateSweepingState(state, frameDt) {
     state.sweepIntensity = Math.min(1, state.sweepIntensity + PHYSICS.sweepHeatRate * frameDt);
     state.sweepStamina = Math.max(0, state.sweepStamina - PHYSICS.sweepDrainRate * frameDt);
 
-    const speed = Math.hypot(active.vx, active.vy);
-    const ux = speed > 0.01 ? active.vx / speed : 1;
-    const uy = speed > 0.01 ? active.vy / speed : 0;
-    const brushX = active.x + ux * 0.42;
-    const brushY = active.y + uy * 0.42;
-
-    const prev = state.sweepMarks[state.sweepMarks.length - 1];
-    if (!prev || Math.hypot(brushX - prev.x, brushY - prev.y) > 0.16) {
-      state.sweepMarks.push({
-        x: brushX,
-        y: brushY,
-        ux,
-        uy,
-        heat: state.sweepIntensity,
-        life: 1.0,
-        strokePhase: state.sweepMarks.length * 1.15,
-      });
-    }
+    const mark = recordSweepPolishMark(state.sweepMarks, active, state.sweepIntensity);
+    state.totalSweptMeters += Math.hypot(active.vx, active.vy) * frameDt;
 
     // Ice-frost bristle spray particles
     if (state.frostParticles.length < 70) {
       const side = (state.rng() - 0.5) * 2;
       state.frostParticles.push({
-        x: brushX - uy * side * 0.16,
-        y: brushY + ux * side * 0.16,
-        vx: -uy * side * (0.4 + state.rng() * 0.6) - ux * 0.25,
-        vy: ux * side * (0.4 + state.rng() * 0.6) - uy * 0.25,
+        x: mark.x - mark.uy * side * 0.16,
+        y: mark.y + mark.ux * side * 0.16,
+        vx: -mark.uy * side * (0.4 + state.rng() * 0.6) - mark.ux * 0.25,
+        vy: mark.ux * side * (0.4 + state.rng() * 0.6) - mark.uy * 0.25,
         life: 0.45 + state.rng() * 0.25,
         size: 0.03 + state.rng() * 0.03,
         kind: 'frost',
@@ -265,6 +258,7 @@ export function settleDeliveryOrEnd(state) {
 
   const hogged = fgz.violated ? [] : removeHoggedStones(state.stones);
 
+  archivePolishLaneForEnd(state.polishedLanes, state.sweepMarks, state.currentTeam);
   state.sweeping = false;
   state.sweepIntensity = 0;
   state.activeStoneId = null;

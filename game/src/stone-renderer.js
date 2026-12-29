@@ -45,6 +45,23 @@ export function renderUnsweptComparisonArc(ctx, state, isZoomed) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('UN-SWEPT LINE', lx, ly + 0.01);
+
+    // Contrasting swept-path gain badge below the active broom trail
+    if (state.sweepIntensity > 0.25 && state.sweepMarks && state.sweepMarks.length > 6) {
+      const mid = state.sweepMarks[Math.floor(state.sweepMarks.length * 0.58)];
+      const sx = mid.x;
+      const sy = mid.y + 0.54;
+      ctx.fillStyle = 'rgba(20, 17, 15, 0.92)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.88)';
+      ctx.lineWidth = 0.025;
+      ctx.beginPath();
+      ctx.roundRect(sx - 1.24, sy - 0.16, 2.48, 0.32, 0.08);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#bae6fd';
+      ctx.fillText('SWEPT +2.5m · -58% CURL', sx, sy + 0.01);
+    }
   }
   ctx.restore();
 }

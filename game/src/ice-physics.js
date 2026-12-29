@@ -1,6 +1,7 @@
 // Stribeck pebble-ice physics, curl dynamics, thermal sweeping & granite-on-granite collision engine.
 
 import { PHYSICS, SHEET, STONE } from './constants.js';
+import { sampleResidualIcePolish } from './sweeping-melts-pebble-line.js';
 
 /** Convert UI weight percentage (15..100) into calibrated launch velocity (m/s). */
 export function weightToDeliverySpeed(weightPct) {
@@ -58,6 +59,7 @@ export function stepIcePhysics(stones, dt, options = {}) {
   const {
     activeStoneId = null,
     sweepIntensity = 0,
+    polishedLanes = null,
     onCollision = null,
   } = options;
 
@@ -77,7 +79,8 @@ export function stepIcePhysics(stones, dt, options = {}) {
     anyMoving = true;
 
     const isSweptStone = s.id === activeStoneId && sweepIntensity > 0.02;
-    const localSweep = isSweptStone ? sweepIntensity : 0;
+    const residualPolish = polishedLanes ? sampleResidualIcePolish(polishedLanes, s.x, s.y) : 0;
+    const localSweep = Math.min(1, (isSweptStone ? sweepIntensity : 0) + residualPolish);
 
     const ux = s.vx / speed;
     const uy = s.vy / speed;

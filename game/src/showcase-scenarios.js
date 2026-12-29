@@ -3,6 +3,7 @@
 import { SHEET } from './constants.js';
 import { resolveEndScoring } from './curling-rules.js';
 import { createStone, predictShotTrajectory } from './ice-physics.js';
+import { compareSkipShotTradeoffs } from './skip-tactical-tradeoffs.js';
 
 /** Parse URL query parameters (?shot=cover|aim|impact|end&seed=N). */
 export function readLaunchQuery() {
@@ -68,6 +69,17 @@ export function applyShowcaseScenario(state, shotName) {
       });
     }
     state.sweepMarks = trailPts;
+    state.polishedLanes = [
+      {
+        team: 'yellow',
+        strength: 0.7,
+        points: [
+          { x: 20.8, y: SHEET.centerY - 0.72, ux: 0.99, uy: 0.1, heat: 0.5 },
+          { x: 23.0, y: SHEET.centerY - 0.52, ux: 0.99, uy: 0.08, heat: 0.55 },
+          { x: 25.4, y: SHEET.centerY - 0.34, ux: 0.99, uy: 0.06, heat: 0.6 },
+        ],
+      },
+    ];
 
     // Un-swept reference curve visibly curling wider into open upper-left ice (zero overlap with stones!)
     state.unsweptReferencePath = [];
@@ -134,6 +146,20 @@ export function applyShowcaseScenario(state, shotName) {
       }
     }
     state.aimAngle = bestAngle;
+    state.tacticalPlans = compareSkipShotTradeoffs(state);
+    const drawAlt = state.tacticalPlans.find((p) => p.id === 'draw');
+    state.comparePlanPath = drawAlt ? drawAlt.path : null;
+    state.polishedLanes = [
+      {
+        team: 'red',
+        strength: 0.68,
+        points: [
+          { x: 21.2, y: SHEET.centerY - 0.45, ux: 0.99, uy: -0.05, heat: 0.5 },
+          { x: 24.0, y: SHEET.centerY - 0.62, ux: 0.99, uy: -0.06, heat: 0.55 },
+          { x: 26.8, y: SHEET.centerY - 0.78, ux: 0.99, uy: -0.05, heat: 0.6 },
+        ],
+      },
+    ];
     state.shotLog = [
       { end: 3, team: 'yellow', label: 'In-Turn Draw to Button', weight: 59 },
       { end: 3, team: 'red', label: 'Out-Turn Guard', weight: 43 },
@@ -218,15 +244,36 @@ export function applyShowcaseScenario(state, shotName) {
   }
 
   if (shotName === 'end') {
-    // End Complete & Brass Caliper Measurement shot (unblurred sheet + updated scoreboard + Hammer handoff!)
-    state.phase = 'scoring';
-    state.end = 3;
+    // Final End 4 Championship Climax & Brass Caliper Measurement (complete 4-end match arc!)
+    state.phase = 'gameover';
+    state.end = 4;
     state.hammer = 'yellow';
     state.currentTeam = 'red';
     state.isAITurn = false;
-    state.scores = { red: [2, 0, 2, null], yellow: [0, 2, 0, null] };
+    state.scores = { red: [2, 0, 1, 2], yellow: [0, 2, 2, 0] };
     state.stonesRemaining = { red: 0, yellow: 0 };
     state.stonesThrownInEnd = 12;
+    state.totalSweptMeters = 19.6;
+    state.polishedLanes = [
+      {
+        team: 'red',
+        strength: 0.7,
+        points: [
+          { x: 20.6, y: SHEET.centerY + 0.55, ux: 0.99, uy: -0.08, heat: 0.6 },
+          { x: 23.6, y: SHEET.centerY + 0.36, ux: 0.99, uy: -0.06, heat: 0.65 },
+          { x: 26.8, y: SHEET.centerY + 0.22, ux: 0.99, uy: -0.04, heat: 0.7 },
+        ],
+      },
+      {
+        team: 'yellow',
+        strength: 0.65,
+        points: [
+          { x: 21.0, y: SHEET.centerY - 0.62, ux: 0.99, uy: 0.06, heat: 0.5 },
+          { x: 24.4, y: SHEET.centerY - 0.44, ux: 0.99, uy: 0.05, heat: 0.55 },
+          { x: 27.2, y: SHEET.centerY - 0.30, ux: 0.99, uy: 0.04, heat: 0.55 },
+        ],
+      },
+    ];
 
     const finalStones = [
       createStone('e1', 'red', SHEET.teeX - 0.24, SHEET.centerY + 0.22, 0, 0, -1, 6),    // #1 counting (~11cm)
@@ -238,10 +285,10 @@ export function applyShowcaseScenario(state, shotName) {
     ];
     state.stones = finalStones;
 
-    const scoring = resolveEndScoring(finalStones, 'red', 3, 2, 2);
+    const scoring = resolveEndScoring(finalStones, 'red', 4, 3, 4);
     state.lastEndResult = scoring;
-    state.banner = 'END 3 MEASURED: CRIMSON SCORES 2!';
-    state.bannerSub = 'Hammer passes to AMBER for the deciding 4th End';
+    state.banner = 'FINAL END 4 MEASURED: CRIMSON WINS 5–4!';
+    state.bannerSub = 'Brass caliper confirms 2 counting Crimson stones on the 4-foot button';
     return true;
   }
 

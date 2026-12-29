@@ -15,6 +15,7 @@ import {
 import { SheetRenderer } from './sheet-renderer.js';
 import { applyShowcaseScenario, readLaunchQuery } from './showcase-scenarios.js';
 import { planSkipShot } from './skip-ai.js';
+import { compareSkipShotTradeoffs } from './skip-tactical-tradeoffs.js';
 import { SoundEngine } from './sound-engine.js';
 
 const canvas = document.getElementById('game');
@@ -27,7 +28,20 @@ let state = createMatchState('1p', launch.seed);
 let aiTimerId = null;
 
 function syncAllUI() {
-  renderHud(ui, state);
+  if (state.phase === 'aiming' && !state.frozenShot) {
+    state.tacticalPlans = compareSkipShotTradeoffs(state);
+  }
+  renderHud(ui, state, (plan) => {
+    if (state.phase !== 'aiming' || state.isAITurn) return;
+    sound.unlock();
+    state.aimAngle = plan.aimAngle;
+    state.weight = plan.weight;
+    state.curlDir = plan.curlDir;
+    state.banner = `SKIP PLAN: ${plan.name.toUpperCase()}`;
+    state.bannerSub = `${plan.weight}% · ${plan.curlDir < 0 ? 'Out-Turn' : 'In-Turn'} · ${plan.tradeoff}`;
+    state.bannerTimer = 2.4;
+    syncAllUI();
+  });
 }
 
 function scheduleSkipAITurn() {
@@ -267,6 +281,7 @@ function gameLoop(nowMs) {
         anyMoving = stepIcePhysics(state.stones, PHYSICS.dt, {
           activeStoneId: state.activeStoneId,
           sweepIntensity: state.sweepIntensity,
+          polishedLanes: state.polishedLanes,
           onCollision: (hit) => {
             sound.playGraniteCollision(hit.intensity);
             registerImpactJuice(state, hit);

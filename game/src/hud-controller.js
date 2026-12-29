@@ -3,6 +3,7 @@
 import { CLUB, MATCH, TEAMS, WEIGHT_ZONES } from './constants.js';
 import { isFreeGuardZoneActive, measureHouseStones } from './curling-rules.js';
 import { describeWeightZone, getTeamTotalScore } from './match-state.js';
+import { computeSweepLineBendMetrics } from './sweeping-melts-pebble-line.js';
 
 /** Query and cache all HUD DOM nodes once at startup. */
 export function bindHudElements() {
@@ -39,6 +40,8 @@ export function bindHudElements() {
     sweepMeterText: document.getElementById('sweep-meter-text'),
     presetButtonsWrap: document.getElementById('preset-buttons'),
     btnSkipHint: document.getElementById('btn-skip-hint'),
+    dockTacticsTitle: document.getElementById('dock-tactics-title'),
+    tacticalPlanList: document.getElementById('tactical-plan-list'),
     shotLogList: document.getElementById('shot-log-list'),
 
     // Non-blocking End Complete card inside Telemetry Dock
@@ -48,6 +51,7 @@ export function bindHudElements() {
     endCardTitle: document.getElementById('end-card-title'),
     endCardSub: document.getElementById('end-card-sub'),
     endCardScoreline: document.getElementById('end-card-scoreline'),
+    endCardStats: document.getElementById('end-card-stats'),
     btnNextEnd: document.getElementById('btn-next-end'),
 
     // Bottom Delivery Console
@@ -65,7 +69,7 @@ export function bindHudElements() {
 }
 
 /** Synchronize scoreboard, telemetry dock, and delivery controls with current match state. */
-export function renderHud(ui, state) {
+export function renderHud(ui, state, onSelectPlan = null) {
   const redTotal = getTeamTotalScore(state.scores.red);
   const yellowTotal = getTeamTotalScore(state.scores.yellow);
 
@@ -130,7 +134,7 @@ export function renderHud(ui, state) {
     ui.bannerToast.classList.add('hidden');
   }
 
-  renderTelemetryDock(ui, state, redTotal, yellowTotal);
+  renderTelemetryDock(ui, state, redTotal, yellowTotal, onSelectPlan);
 
   ui.statusLive.textContent = `End ${state.end}, ${TEAMS[state.currentTeam].name} turn, score Crimson ${redTotal} Amber ${yellowTotal}`;
 }
@@ -164,10 +168,14 @@ function syncScoreTableColumns(ui, state) {
   const yellowCells = ui.rowYellow.querySelectorAll('.end-cell');
   for (let i = 0; i < numEnds; i++) {
     const isCurrent = i === state.end - 1 && state.phase !== 'scoring' && state.phase !== 'gameover';
-    redCells[i].textContent = state.scores.red[i] === null ? '·' : String(state.scores.red[i]);
-    yellowCells[i].textContent = state.scores.yellow[i] === null ? '·' : String(state.scores.yellow[i]);
+    const rVal = state.scores.red[i];
+    const yVal = state.scores.yellow[i];
+    redCells[i].textContent = rVal === null ? '·' : String(rVal);
+    yellowCells[i].textContent = yVal === null ? '·' : String(yVal);
     redCells[i].classList.toggle('current-end', isCurrent);
     yellowCells[i].classList.toggle('current-end', isCurrent);
+    redCells[i].classList.toggle('scored-tile', typeof rVal === 'number' && rVal > 0);
+    yellowCells[i].classList.toggle('scored-tile', typeof yVal === 'number' && yVal > 0);
   }
 }
 
@@ -180,7 +188,7 @@ function renderStonePips(container, team, remaining) {
   }
 }
 
-function renderTelemetryDock(ui, state, redTotal, yellowTotal) {
+function renderTelemetryDock(ui, state, redTotal, yellowTotal, onSelectPlan) {
   const house = measureHouseStones(state.stones);
 
   // Live House Count & Caliper Distances
@@ -226,11 +234,13 @@ function renderTelemetryDock(ui, state, redTotal, yellowTotal) {
   // Sweep Thermal Polish Meter
   const heatPct = Math.round(state.sweepIntensity * 100);
   ui.sweepMeterBar.style.width = `${heatPct}%`;
+  const sweepMetrics = computeSweepLineBendMetrics(state.sweepIntensity);
   if (heatPct > 10) {
-    const carryEst = (0.8 + state.sweepIntensity * 1.9).toFixed(1);
-    const curlCut = Math.round(state.sweepIntensity * 62);
-    ui.sweepMeterText.textContent = `POLISHING · +${carryEst}m carry · -${curlCut}% curl`;
+    ui.sweepMeterText.textContent = `POLISHING · +${sweepMetrics.carryMeters.toFixed(1)}m carry · -${sweepMetrics.curlCutPct}% curl`;
     ui.sweepMeterText.classList.add('sweeping-live');
+  } else if (state.polishedLanes && state.polishedLanes.length > 0) {
+    ui.sweepMeterText.textContent = `${state.polishedLanes.length} polished lane${state.polishedLanes.length > 1 ? 's' : ''} active on ice · Hold Space to sweep`;
+    ui.sweepMeterText.classList.remove('sweeping-live');
   } else {
     ui.sweepMeterText.textContent = 'Hold Space / Mouse while sliding to bend line';
     ui.sweepMeterText.classList.remove('sweeping-live');
@@ -261,6 +271,11 @@ function renderTelemetryDock(ui, state, redTotal, yellowTotal) {
       ui.btnNextEnd.textContent = r.needsExtraEnd ? 'Start Extra End →' : `Start End ${state.end + 1} →`;
     }
     ui.endCardScoreline.textContent = `MATCH SCORE · CRIMSON ${redTotal} — AMBER ${yellowTotal}`;
+    if (ui.endCardStats) {
+      const lanes = state.polishedLanes ? state.polishedLanes.length : 0;
+      const sweptM = (state.totalSweptMeters || 0).toFixed(1);
+      ui.endCardStats.textContent = `Swept: ${sweptM}m · Polish Lanes: ${lanes} · Hammer: ${TEAMS[r.nextHammer].short}`;
+    }
   } else {
     // Highlight active quick-shot preset button
     const activeZone = describeWeightZone(state.weight);
@@ -270,6 +285,32 @@ function renderTelemetryDock(ui, state, redTotal, yellowTotal) {
     });
     ui.btnSkipHint.classList.toggle('active', state.showSkipHint);
     ui.btnSkipHint.disabled = state.phase !== 'aiming' || state.isAITurn;
+
+    const showPlans = state.phase === 'aiming' && state.tacticalPlans && state.tacticalPlans.length > 0;
+    if (ui.dockTacticsTitle) {
+      ui.dockTacticsTitle.textContent = showPlans ? 'SKIP TACTICAL PLANS' : 'SHOT CALLS & LOG';
+    }
+    if (ui.tacticalPlanList) {
+      ui.tacticalPlanList.classList.toggle('hidden', !showPlans);
+      ui.shotLogList.classList.toggle('hidden', showPlans);
+      if (showPlans) {
+        ui.tacticalPlanList.innerHTML = '';
+        for (const plan of state.tacticalPlans) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = `plan-row${plan.recommended ? ' recommended' : ''}`;
+          btn.innerHTML = `
+            <span class="plan-name">${plan.name}</span>
+            <span class="plan-meta">${plan.weight}% · ${plan.outcome}</span>
+            <span class="plan-tradeoff">${plan.tradeoff}</span>
+          `;
+          btn.addEventListener('click', () => {
+            if (onSelectPlan) onSelectPlan(plan);
+          });
+          ui.tacticalPlanList.appendChild(btn);
+        }
+      }
+    }
 
     // Shot log feed
     ui.shotLogList.innerHTML = '';

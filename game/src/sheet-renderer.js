@@ -139,9 +139,9 @@ export class SheetRenderer {
     ctx.clearRect(0, 0, width, height);
 
     const hallGrad = ctx.createLinearGradient(0, 0, 0, height);
-    hallGrad.addColorStop(0, '#141b24');
-    hallGrad.addColorStop(0.46, '#10161e');
-    hallGrad.addColorStop(1, '#0c1118');
+    hallGrad.addColorStop(0, '#1e1611');
+    hallGrad.addColorStop(0.46, '#16110e');
+    hallGrad.addColorStop(1, '#100d0b');
     ctx.fillStyle = hallGrad;
     ctx.fillRect(0, 0, width, height);
 
@@ -272,10 +272,10 @@ export class SheetRenderer {
     ctx.save();
     ctx.beginPath();
     ctx.roundRect(hv.x0, hv.y0, hv.w, hv.h, 10 * dpr);
-    ctx.fillStyle = '#0f1722';
+    ctx.fillStyle = '#14110f';
     ctx.fill();
-    ctx.strokeStyle = 'rgba(218, 179, 108, 0.45)';
-    ctx.lineWidth = 1.5 * dpr;
+    ctx.strokeStyle = 'rgba(223, 184, 108, 0.58)';
+    ctx.lineWidth = 1.6 * dpr;
     ctx.stroke();
     ctx.clip();
 
@@ -289,8 +289,8 @@ export class SheetRenderer {
     ctx.restore();
 
     const hdrGrad = ctx.createLinearGradient(hv.x0, hv.y0, hv.x0 + hv.w, hv.y0);
-    hdrGrad.addColorStop(0, '#182435');
-    hdrGrad.addColorStop(1, '#111a27');
+    hdrGrad.addColorStop(0, '#2a1d14');
+    hdrGrad.addColorStop(1, '#1a130e');
     ctx.fillStyle = hdrGrad;
     ctx.fillRect(hv.x0, hv.y0, hv.w, hv.headerH);
 
@@ -335,14 +335,79 @@ export class SheetRenderer {
 
   #drawSheetContents(ctx, state, isZoomed) {
     this.#drawBoardsAndIce(ctx, state, isZoomed);
+    this.#drawPersistentPolishLanes(ctx, state, isZoomed);
     renderUnsweptComparisonArc(ctx, state, isZoomed);
     renderSweepTrail(ctx, state.sweepMarks, isZoomed);
     this.#drawSkipHintLine(ctx, state, isZoomed);
+    this.#drawComparePlanArc(ctx, state, isZoomed);
     this.#drawAimTrajectory(ctx, state, isZoomed);
     renderEndMeasurementCalipers(ctx, state, isZoomed);
     renderGraniteStones(ctx, state, isZoomed);
     renderFrostAndImpacts(ctx, state, isZoomed);
     renderDualSweepers(ctx, state, isZoomed);
+  }
+
+  #drawPersistentPolishLanes(ctx, state, isZoomed) {
+    if (!state.polishedLanes || state.polishedLanes.length === 0) return;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    for (const lane of state.polishedLanes) {
+      if (!lane.points || lane.points.length < 2) continue;
+      ctx.strokeStyle = 'rgba(186, 230, 253, 0.24)';
+      ctx.lineWidth = isZoomed ? 0.42 : 0.48;
+      ctx.beginPath();
+      ctx.moveTo(lane.points[0].x, lane.points[0].y);
+      for (let i = 1; i < lane.points.length; i++) ctx.lineTo(lane.points[i].x, lane.points[i].y);
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.lineWidth = isZoomed ? 0.14 : 0.16;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  #drawComparePlanArc(ctx, state, isZoomed) {
+    if (state.phase !== 'aiming' || !state.comparePlanPath || state.comparePlanPath.length < 3) return;
+    const pts = state.comparePlanPath;
+    ctx.save();
+    ctx.setLineDash([0.16, 0.14]);
+    ctx.strokeStyle = 'rgba(14, 165, 233, 0.72)';
+    ctx.lineWidth = isZoomed ? 0.055 : 0.068;
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    ctx.stroke();
+
+    if (isZoomed) {
+      const endPt = pts[pts.length - 1];
+      ctx.setLineDash([]);
+      ctx.strokeStyle = 'rgba(14, 165, 233, 0.85)';
+      ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+      ctx.lineWidth = 0.04;
+      ctx.beginPath();
+      ctx.arc(endPt.x, endPt.y, STONE.radius * 0.85, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      const lx = endPt.x - 0.15;
+      const ly = endPt.y - 0.44;
+      ctx.fillStyle = 'rgba(20, 17, 15, 0.92)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.88)';
+      ctx.lineWidth = 0.025;
+      ctx.beginPath();
+      ctx.roundRect(lx - 1.18, ly - 0.16, 2.36, 0.32, 0.08);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#bae6fd';
+      ctx.font = '800 0.16px ui-sans-serif, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('ALT: BUTTON DRAW 59%', lx, ly + 0.01);
+    }
+    ctx.restore();
   }
 
   #drawBoardsAndIce(ctx, state, isZoomed) {
@@ -354,6 +419,15 @@ export class SheetRenderer {
     ctx.strokeRect(-pad + 0.025, -pad + 0.025, SHEET.length + pad * 2 - 0.05, SHEET.width + pad * 2 - 0.05);
 
     ctx.drawImage(this.iceCanvas, 0, 0, SHEET.length, SHEET.width);
+
+    // Subtle warm club pendant lamp pools reflected across the pebbled ice
+    for (const lampX of [6.5, 15.8, 25.5, SHEET.teeX]) {
+      const lamp = ctx.createRadialGradient(lampX, SHEET.centerY, 0.15, lampX, SHEET.centerY, 3.2);
+      lamp.addColorStop(0, 'rgba(255, 246, 224, 0.11)');
+      lamp.addColorStop(1, 'rgba(255, 246, 224, 0)');
+      ctx.fillStyle = lamp;
+      ctx.fillRect(lampX - 3.2, 0, 6.4, SHEET.width);
+    }
 
     const fgzActive = isFreeGuardZoneActive(state.stonesThrownInEnd + (state.phase === 'aiming' ? 1 : 0));
     if (fgzActive) {
