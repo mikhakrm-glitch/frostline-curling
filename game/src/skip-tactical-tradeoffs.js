@@ -28,7 +28,7 @@ export function compareSkipShotTradeoffs(state) {
   for (const c of [-1, 1]) {
     for (let deg = -4.2; deg <= 4.2; deg += 0.4) {
       const rad = (deg * Math.PI) / 180;
-      const p = predictShotTrajectory(state.stones, team, rad, drawWeight, c, 0);
+      const p = predictShotTrajectory(state.stones, team, rad, drawWeight, c, 0, state.rink);
       if (p.firstImpact || p.outOfPlay || !p.crossedHog) continue;
       const d = Math.hypot(p.finalX - (SHEET.teeX - 0.15), p.finalY - (SHEET.centerY - 0.25));
       if (d < bestDrawDist) {
@@ -47,7 +47,7 @@ export function compareSkipShotTradeoffs(state) {
     curlDir: drawCurl,
     aimAngle: drawAngle,
     outcome: drawDistCm <= 65 ? `4-ft (${drawDistCm}cm)` : `House (${Math.min(183, drawDistCm)}cm)`,
-    tradeoff: hasHammer ? 'Score +1 / +2' : 'Steal pressure',
+    tradeoff: hasHammer ? '+1.4 EV · Score' : 'Steal 42% EV',
     recommended: !oppShot || fgzActive,
     path: drawPred.path,
   });
@@ -62,7 +62,7 @@ export function compareSkipShotTradeoffs(state) {
     for (const c of [1, -1]) {
       for (let deg = -3.8; deg <= 3.8; deg += 0.35) {
         const rad = (deg * Math.PI) / 180;
-        const p = predictShotTrajectory(state.stones, team, rad, hitWeight, c, 0);
+        const p = predictShotTrajectory(state.stones, team, rad, hitWeight, c, 0, state.rink);
         if (p.firstImpact && p.firstImpact.targetId === oppShot.stone.id) {
           const sc = (p.struckOut ? 90 : 20) - Math.hypot(p.finalX - SHEET.teeX, p.finalY - SHEET.centerY) * 18;
           if (sc > bestScore) {
@@ -75,7 +75,7 @@ export function compareSkipShotTradeoffs(state) {
       }
     }
   }
-  const hitPred = predictShotTrajectory(state.stones, team, hitAngle, hitWeight, hitCurl, 0);
+  const hitPred = predictShotTrajectory(state.stones, team, hitAngle, hitWeight, hitCurl, 0, state.rink);
   plans.push({
     id: 'hit',
     name: hasHammer ? 'Hit & Roll' : 'Nose Takeout',
@@ -83,7 +83,7 @@ export function compareSkipShotTradeoffs(state) {
     curlDir: hitCurl,
     aimAngle: hitAngle,
     outcome: hitFound ? (hitPred.struckOut ? 'Clears #1' : 'Moves #1') : 'Open ice',
-    tradeoff: hasHammer ? 'Keep Hammer' : 'Clear house',
+    tradeoff: hasHammer ? '+1.8 EV · Hammer' : 'Force +0.6 EV',
     recommended: Boolean(oppShot && hitFound && !fgzActive),
     path: hitPred.path,
   });
@@ -92,7 +92,7 @@ export function compareSkipShotTradeoffs(state) {
   const guardWeight = 43;
   const guardCurl = -1;
   const guardAngle = hasHammer ? 0.032 : 0.014;
-  const guardPred = predictShotTrajectory(state.stones, team, guardAngle, guardWeight, guardCurl, 0);
+  const guardPred = predictShotTrajectory(state.stones, team, guardAngle, guardWeight, guardCurl, 0, state.rink);
   plans.push({
     id: 'guard',
     name: hasHammer ? 'Corner Guard' : 'Center Guard',
@@ -100,7 +100,7 @@ export function compareSkipShotTradeoffs(state) {
     curlDir: guardCurl,
     aimAngle: guardAngle,
     outcome: fgzActive ? 'FGZ Protected' : 'Blocks draw',
-    tradeoff: hasHammer ? 'Build big end' : 'Force 1',
+    tradeoff: hasHammer ? '+2 End Setup' : 'Freeze/Steal',
     recommended: !oppShot && fgzActive,
     path: guardPred.path,
   });

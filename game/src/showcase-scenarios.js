@@ -3,6 +3,7 @@
 import { SHEET } from './constants.js';
 import { resolveEndScoring } from './curling-rules.js';
 import { createStone, predictShotTrajectory } from './ice-physics.js';
+import { getClubRinkById } from './rink-conditions-and-clubs.js';
 import { compareSkipShotTradeoffs } from './skip-tactical-tradeoffs.js';
 
 /** Parse URL query parameters (?shot=cover|aim|impact|end&seed=N). */
@@ -12,6 +13,15 @@ export function readLaunchQuery() {
   const rawSeed = Number(params.get('seed'));
   const seed = Number.isFinite(rawSeed) && rawSeed > 0 ? Math.floor(rawSeed) : 42;
   return { shot, seed };
+}
+
+function makeShowcaseLane(team, x0, y0, x1, y1, strength = 0.7) {
+  const points = [];
+  for (let i = 0; i < 4; i++) {
+    const t = i / 3;
+    points.push({ x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, ux: 0.99, uy: 0.06, heat: 0.5 + t * 0.18 });
+  }
+  return { team, strength, points };
 }
 
 /** Apply a deterministic live curling scenario using genuine physics curves & rules. */
@@ -69,17 +79,7 @@ export function applyShowcaseScenario(state, shotName) {
       });
     }
     state.sweepMarks = trailPts;
-    state.polishedLanes = [
-      {
-        team: 'yellow',
-        strength: 0.7,
-        points: [
-          { x: 20.8, y: SHEET.centerY - 0.72, ux: 0.99, uy: 0.1, heat: 0.5 },
-          { x: 23.0, y: SHEET.centerY - 0.52, ux: 0.99, uy: 0.08, heat: 0.55 },
-          { x: 25.4, y: SHEET.centerY - 0.34, ux: 0.99, uy: 0.06, heat: 0.6 },
-        ],
-      },
-    ];
+    state.polishedLanes = [makeShowcaseLane('yellow', 20.8, SHEET.centerY - 0.72, 25.4, SHEET.centerY - 0.34, 0.7)];
 
     // Un-swept reference curve visibly curling wider into open upper-left ice (zero overlap with stones!)
     state.unsweptReferencePath = [];
@@ -110,7 +110,9 @@ export function applyShowcaseScenario(state, shotName) {
   }
 
   if (shotName === 'aim') {
-    // Tactical Aiming shot: End 3 Crimson with Hammer lining up an In-Turn Hit & Roll around a guard!
+    // Tactical Aiming shot: Outdoor Highland Bonspiel — Skip calling line & Hit & Roll vs Button Draw EV!
+    state.rinkId = 'highland';
+    state.rink = getClubRinkById('highland');
     state.phase = 'aiming';
     state.end = 3;
     state.hammer = 'red';
@@ -149,17 +151,7 @@ export function applyShowcaseScenario(state, shotName) {
     state.tacticalPlans = compareSkipShotTradeoffs(state);
     const drawAlt = state.tacticalPlans.find((p) => p.id === 'draw');
     state.comparePlanPath = drawAlt ? drawAlt.path : null;
-    state.polishedLanes = [
-      {
-        team: 'red',
-        strength: 0.68,
-        points: [
-          { x: 21.2, y: SHEET.centerY - 0.45, ux: 0.99, uy: -0.05, heat: 0.5 },
-          { x: 24.0, y: SHEET.centerY - 0.62, ux: 0.99, uy: -0.06, heat: 0.55 },
-          { x: 26.8, y: SHEET.centerY - 0.78, ux: 0.99, uy: -0.05, heat: 0.6 },
-        ],
-      },
-    ];
+    state.polishedLanes = [makeShowcaseLane('red', 21.2, SHEET.centerY - 0.45, 26.8, SHEET.centerY - 0.78, 0.68)];
     state.shotLog = [
       { end: 3, team: 'yellow', label: 'In-Turn Draw to Button', weight: 59 },
       { end: 3, team: 'red', label: 'Out-Turn Guard', weight: 43 },
@@ -171,7 +163,9 @@ export function applyShowcaseScenario(state, shotName) {
   }
 
   if (shotName === 'impact') {
-    // Live Granite Collision moment: End 4 decisive takeout smashing Amber's shot stone off the button!
+    // Live Granite Collision moment: Frost-Edge Championship Arena — End 4 decisive takeout!
+    state.rinkId = 'arena';
+    state.rink = getClubRinkById('arena');
     state.phase = 'sliding';
     state.end = 4;
     state.hammer = 'red';
@@ -220,19 +214,13 @@ export function applyShowcaseScenario(state, shotName) {
 
     const hitX = (shooter.x + blasted.x) * 0.5;
     const hitY = (shooter.y + blasted.y) * 0.5;
-    state.impacts = [
-      { x: hitX, y: hitY, life: 0.82, intensity: 0.95 },
-      { x: hitX, y: hitY, life: 0.46, intensity: 0.72 },
-    ];
+    state.impacts = [{ x: hitX, y: hitY, life: 0.90, intensity: 1.0 }, { x: hitX, y: hitY, life: 0.54, intensity: 0.80 }];
     state.frostParticles = [
-      { x: hitX + 0.34, y: hitY - 0.28, vx: 0, vy: 0, life: 0.95, size: 0.055, kind: 'spark' },
-      { x: hitX - 0.24, y: hitY + 0.36, vx: 0, vy: 0, life: 0.90, size: 0.048, kind: 'spark' },
-      { x: hitX + 0.48, y: hitY + 0.16, vx: 0, vy: 0, life: 0.85, size: 0.052, kind: 'spark' },
-      { x: hitX - 0.38, y: hitY - 0.22, vx: 0, vy: 0, life: 0.82, size: 0.044, kind: 'spark' },
-      { x: hitX + 0.18, y: hitY + 0.44, vx: 0, vy: 0, life: 0.88, size: 0.046, kind: 'spark' },
-      { x: hitX - 0.15, y: hitY - 0.42, vx: 0, vy: 0, life: 0.78, size: 0.045, kind: 'spark' },
-      { x: hitX + 0.55, y: hitY - 0.12, vx: 0, vy: 0, life: 0.74, size: 0.040, kind: 'frost' },
-    ];
+      [0.44, -0.34, 0.24, -0.18, 0.96, 0.062, 'spark'], [-0.32, 0.42, -0.18, 0.22, 0.92, 0.056, 'spark'],
+      [0.58, 0.24, 0.28, 0.14, 0.90, 0.058, 'spark'], [-0.44, -0.28, -0.22, -0.15, 0.88, 0.050, 'spark'],
+      [0.22, 0.52, 0.12, 0.24, 0.90, 0.054, 'spark'], [-0.18, -0.48, -0.10, -0.22, 0.84, 0.050, 'spark'],
+      [0.66, -0.14, 0.26, -0.06, 0.80, 0.048, 'frost'], [0.38, 0.38, 0.18, 0.18, 0.82, 0.045, 'frost'],
+    ].map(([ox, oy, dx, dy, life, size, kind]) => ({ x: hitX + ox, y: hitY + oy, dx, dy, life, size, kind }));
     state.shotLog = [
       { end: 4, team: 'red', label: 'In-Turn Heavy Takeout', weight: 88 },
       { end: 4, team: 'yellow', label: 'Button Draw', weight: 59 },
@@ -255,24 +243,8 @@ export function applyShowcaseScenario(state, shotName) {
     state.stonesThrownInEnd = 12;
     state.totalSweptMeters = 19.6;
     state.polishedLanes = [
-      {
-        team: 'red',
-        strength: 0.7,
-        points: [
-          { x: 20.6, y: SHEET.centerY + 0.55, ux: 0.99, uy: -0.08, heat: 0.6 },
-          { x: 23.6, y: SHEET.centerY + 0.36, ux: 0.99, uy: -0.06, heat: 0.65 },
-          { x: 26.8, y: SHEET.centerY + 0.22, ux: 0.99, uy: -0.04, heat: 0.7 },
-        ],
-      },
-      {
-        team: 'yellow',
-        strength: 0.65,
-        points: [
-          { x: 21.0, y: SHEET.centerY - 0.62, ux: 0.99, uy: 0.06, heat: 0.5 },
-          { x: 24.4, y: SHEET.centerY - 0.44, ux: 0.99, uy: 0.05, heat: 0.55 },
-          { x: 27.2, y: SHEET.centerY - 0.30, ux: 0.99, uy: 0.04, heat: 0.55 },
-        ],
-      },
+      makeShowcaseLane('red', 20.6, SHEET.centerY + 0.55, 26.8, SHEET.centerY + 0.22, 0.7),
+      makeShowcaseLane('yellow', 21.0, SHEET.centerY - 0.62, 27.2, SHEET.centerY - 0.30, 0.65),
     ];
 
     const finalStones = [

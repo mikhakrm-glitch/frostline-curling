@@ -12,7 +12,7 @@ import {
 import { createStone, stepIcePhysics, weightToDeliverySpeed } from './ice-physics.js';
 
 /** Fast physics rollout used by the Skip to score candidate curling deliveries. */
-function simulateCandidateDelivery(stones, team, aimAngle, weightPct, curlDir, stonesThrownNext) {
+function simulateCandidateDelivery(stones, team, aimAngle, weightPct, curlDir, stonesThrownNext, rink) {
   const clone = stones.filter((s) => !s.outOfPlay).map((s) => ({ ...s, vx: 0, vy: 0, moving: false }));
   const snapshot = capturePreShotSnapshot(clone);
   const speed = weightToDeliverySpeed(weightPct);
@@ -28,8 +28,10 @@ function simulateCandidateDelivery(stones, team, aimAngle, weightPct, curlDir, s
   );
   clone.push(thrown);
 
+  const dragScale = rink ? rink.dragScale : 1;
+  const curlScale = rink ? rink.curlScale : 1;
   for (let i = 0; i < 900; i++) {
-    const moving = stepIcePhysics(clone, PHYSICS.dt * 2);
+    const moving = stepIcePhysics(clone, PHYSICS.dt * 2, { dragScale, curlScale });
     if (!moving) break;
   }
 
@@ -40,7 +42,7 @@ function simulateCandidateDelivery(stones, team, aimAngle, weightPct, curlDir, s
 }
 
 /** Plan the strongest legal curling shot for a team given hammer, Free Guard Zone, and house layout. */
-export function planSkipShot(stones, team, hasHammer, stonesLeft, stonesThrownInEnd, rng = Math.random, addNoise = true) {
+export function planSkipShot(stones, team, hasHammer, stonesLeft, stonesThrownInEnd, rng = Math.random, addNoise = true, rink = null) {
   const oppTeam = team === 'red' ? 'yellow' : 'red';
   const house = measureHouseStones(stones);
   const oppInHouse = house.ranked.filter((r) => r.stone.team === oppTeam);
@@ -106,7 +108,7 @@ export function planSkipShot(stones, team, hasHammer, stonesLeft, stonesThrownIn
     for (const w of candidateWeights) {
       for (let deg = -6.2; deg <= 6.2; deg += 0.52) {
         const rad = (deg * Math.PI) / 180;
-        const sim = simulateCandidateDelivery(stones, team, rad, w, curlDir, nextStoneNum);
+        const sim = simulateCandidateDelivery(stones, team, rad, w, curlDir, nextStoneNum, rink);
 
         if (sim.fgzViolated) continue;
 
@@ -148,8 +150,10 @@ export function planSkipShot(stones, team, hasHammer, stonesLeft, stonesThrownIn
   }
 
   if (addNoise) {
-    best.aimAngle += (rng() - 0.5) * 0.0065;
-    best.weight = Math.max(20, Math.min(98, best.weight + (rng() - 0.5) * 1.8));
+    const nAng = rink && rink.rivalSkip ? rink.rivalSkip.noiseAngle : 0.0065;
+    const nW = rink && rink.rivalSkip ? rink.rivalSkip.noiseWeight : 1.8;
+    best.aimAngle += (rng() - 0.5) * nAng;
+    best.weight = Math.max(20, Math.min(98, best.weight + (rng() - 0.5) * nW));
   }
   return best;
 }

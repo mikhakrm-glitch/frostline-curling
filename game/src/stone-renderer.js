@@ -151,19 +151,50 @@ export function renderEndMeasurementCalipers(ctx, state, isZoomed) {
     ctx.stroke();
 
     if (isZoomed) {
-      const bx = s.x;
-      const by = s.y - STONE.radius - 0.24;
+      // Pick the cleanest open-ice quadrant around the counting stone so badges never collide with stones or each other
+      const candidates = [
+        { dx: -0.62, dy: -0.52 },
+        { dx: 0.68, dy: -0.52 },
+        { dx: -0.68, dy: 0.52 },
+        { dx: 0.68, dy: 0.52 },
+      ];
+      let bestPos = { x: s.x + candidates[i % candidates.length].dx, y: s.y + candidates[i % candidates.length].dy };
+      let bestClearance = -Infinity;
+      for (const c of candidates) {
+        const cx = Math.max(SHEET.teeX - 1.8, Math.min(SHEET.backX - 0.6, s.x + c.dx));
+        const cy = Math.max(0.45, Math.min(SHEET.width - 0.45, s.y + c.dy));
+        let minD = Infinity;
+        for (const other of state.stones) {
+          if (other.outOfPlay) continue;
+          const d = Math.hypot(cx - other.x, cy - other.y);
+          if (d < minD) minD = d;
+        }
+        if (minD > bestClearance) {
+          bestClearance = minD;
+          bestPos = { x: cx, y: cy };
+        }
+      }
+      const bx = bestPos.x;
+      const by = bestPos.y;
       const tag = `#${i + 1} · ${entry.cm}cm`;
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.85)';
+      ctx.lineWidth = 0.028;
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(20, 17, 15, 0.95)';
       ctx.strokeStyle = '#facc15';
-      ctx.lineWidth = 0.03;
+      ctx.lineWidth = 0.032;
       ctx.beginPath();
       ctx.roundRect(bx - 0.56, by - 0.16, 1.12, 0.32, 0.08);
       ctx.fill();
       ctx.stroke();
 
       ctx.fillStyle = '#fef08a';
-      ctx.font = '800 0.19px ui-sans-serif, system-ui, sans-serif';
+      ctx.font = '800 0.185px ui-sans-serif, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(tag, bx, by + 0.01);
@@ -304,11 +335,22 @@ export function renderGraniteStones(ctx, state, isZoomed) {
     ctx.fill();
     ctx.restore();
 
-    if (s.id === state.activeStoneId && s.moving) {
-      ctx.strokeStyle = state.sweepIntensity > 0.1 ? '#38bdf8' : 'rgba(255, 255, 255, 0.72)';
+    if (isZoomed && s.stoneIndex) {
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.font = '800 0.12px ui-sans-serif, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(String(s.stoneIndex), 0, 0.01);
+    }
+
+    if (s.moving && !s.isReadyInHack) {
+      const spinSign = s.curlDir < 0 ? -1 : 1;
+      ctx.strokeStyle = s.id === state.activeStoneId && state.sweepIntensity > 0.1
+        ? '#38bdf8'
+        : 'rgba(255, 255, 255, 0.78)';
       ctx.lineWidth = 0.042;
       ctx.beginPath();
-      ctx.arc(0, 0, r * 1.28, 0, Math.PI * 2);
+      ctx.arc(0, 0, r * 1.32, -0.6 * spinSign, 1.2 * spinSign, spinSign < 0);
       ctx.stroke();
     }
 
@@ -316,22 +358,59 @@ export function renderGraniteStones(ctx, state, isZoomed) {
   }
 }
 
-/** Render granite collision shockwave rings and sparkling ice-frost spray particles. */
+/** Render granite collision shockwave rings, deflection wake & sparkling ice-frost spray particles. */
 export function renderFrostAndImpacts(ctx, state, isZoomed) {
   for (const imp of state.impacts) {
     const progress = 1 - imp.life;
     ctx.save();
-    ctx.strokeStyle = `rgba(255, 245, 210, ${(imp.life * 0.95).toFixed(2)})`;
-    ctx.lineWidth = (isZoomed ? 0.065 : 0.08) * imp.life + 0.02;
+    ctx.strokeStyle = `rgba(255, 248, 214, ${(imp.life * 0.96).toFixed(2)})`;
+    ctx.lineWidth = (isZoomed ? 0.075 : 0.09) * imp.life + 0.025;
     ctx.beginPath();
-    ctx.arc(imp.x, imp.y, 0.18 + progress * (0.75 + imp.intensity * 0.55), 0, Math.PI * 2);
+    ctx.arc(imp.x, imp.y, 0.22 + progress * (0.95 + imp.intensity * 0.7), 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.fillStyle = `rgba(255, 255, 255, ${(imp.life * 0.65).toFixed(2)})`;
+    ctx.strokeStyle = `rgba(56, 189, 248, ${(imp.life * 0.78).toFixed(2)})`;
+    ctx.lineWidth = (isZoomed ? 0.048 : 0.055) * imp.life;
     ctx.beginPath();
-    ctx.arc(imp.x, imp.y, 0.16 * imp.life + 0.05, 0, Math.PI * 2);
+    ctx.arc(imp.x, imp.y, 0.12 + progress * (0.55 + imp.intensity * 0.45), 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = `rgba(255, 255, 255, ${(imp.life * 0.75).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(imp.x, imp.y, 0.20 * imp.life + 0.06, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
+  }
+
+  // Draw directional velocity deflection vectors during active collisions for instant readability
+  if (state.phase === 'sliding' && state.impacts.length > 0) {
+    for (const s of state.stones) {
+      if (s.outOfPlay || !s.moving) continue;
+      const spd = Math.hypot(s.vx || 0, s.vy || 0);
+      if (spd < 1.0) continue;
+      const ux = s.vx / spd;
+      const uy = s.vy / spd;
+      const len = Math.min(1.55, 0.45 + spd * 0.28);
+      const ex = s.x + ux * len;
+      const ey = s.y + uy * len;
+      const ang = Math.atan2(uy, ux);
+      ctx.save();
+      ctx.strokeStyle = TEAMS[s.team].bright;
+      ctx.fillStyle = TEAMS[s.team].bright;
+      ctx.lineWidth = isZoomed ? 0.075 : 0.09;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(s.x, s.y);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(ex, ey);
+      ctx.lineTo(ex - 0.24 * Math.cos(ang - 0.45), ey - 0.24 * Math.sin(ang - 0.45));
+      ctx.lineTo(ex - 0.24 * Math.cos(ang + 0.45), ey - 0.24 * Math.sin(ang + 0.45));
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
   }
 
   for (const p of state.frostParticles) {
@@ -339,72 +418,21 @@ export function renderFrostAndImpacts(ctx, state, isZoomed) {
     const alpha = Math.max(0, Math.min(1, p.life));
     ctx.fillStyle = p.kind === 'spark'
       ? `rgba(254, 240, 138, ${alpha.toFixed(2)})`
-      : `rgba(224, 247, 255, ${(alpha * 0.85).toFixed(2)})`;
+      : `rgba(224, 247, 255, ${(alpha * 0.88).toFixed(2)})`;
     ctx.beginPath();
     ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
     ctx.fill();
-    ctx.restore();
-  }
-}
-
-/** Render dual synchronized curling brooms actively scrubbing ahead of the sliding stone. */
-export function renderDualSweepers(ctx, state, isZoomed) {
-  if (state.phase !== 'sliding') return;
-  if (!state.sweeping && state.sweepIntensity < 0.12) return;
-  const active = state.stones.find((s) => s.id === state.activeStoneId);
-  if (!active || !active.moving || active.outOfPlay) return;
-
-  const spd = Math.hypot(active.vx, active.vy);
-  const ux = spd > 0.01 ? active.vx / spd : 1;
-  const uy = spd > 0.01 ? active.vy / spd : 0;
-  const nx = -uy;
-  const ny = ux;
-
-  const phase = state.frozenShot ? 0.65 : state.elapsedTime * 22;
-  const scrubOffset = Math.sin(phase) * 0.24;
-
-  const brooms = [
-    { ahead: 0.56, lateral: -0.18 + scrubOffset, handleDir: -1 },
-    { ahead: 0.86, lateral: 0.18 - scrubOffset, handleDir: 1 },
-  ];
-
-  for (const b of brooms) {
-    const bx = active.x + ux * b.ahead + nx * b.lateral;
-    const by = active.y + uy * b.ahead + ny * b.lateral;
-    const angle = Math.atan2(uy, ux);
-
-    ctx.save();
-    ctx.translate(bx, by);
-    ctx.rotate(angle);
-
-    ctx.fillStyle = 'rgba(56, 189, 248, 0.32)';
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 0.18, 0.34, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.fillStyle = '#0369a1';
-    ctx.strokeStyle = '#e0f2fe';
-    ctx.lineWidth = 0.028;
-    ctx.beginPath();
-    ctx.roundRect(-0.085, -0.24, 0.17, 0.48, 0.055);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.strokeStyle = '#f8fafc';
-    ctx.lineWidth = isZoomed ? 0.055 : 0.065;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(0, 0);
-    ctx.lineTo(0.28, b.handleDir * 0.92);
-    ctx.stroke();
-
-    ctx.strokeStyle = TEAMS[active.team].primary;
-    ctx.lineWidth = isZoomed ? 0.068 : 0.075;
-    ctx.beginPath();
-    ctx.moveTo(0.16, b.handleDir * 0.54);
-    ctx.lineTo(0.26, b.handleDir * 0.86);
-    ctx.stroke();
-
+    if (p.dx || p.dy) {
+      ctx.strokeStyle = p.kind === 'spark'
+        ? `rgba(255, 255, 255, ${(alpha * 0.85).toFixed(2)})`
+        : `rgba(186, 230, 253, ${(alpha * 0.7).toFixed(2)})`;
+      ctx.lineWidth = p.size * 0.85;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.lineTo(p.x - p.dx, p.y - p.dy);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }

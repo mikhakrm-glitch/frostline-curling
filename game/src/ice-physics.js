@@ -60,6 +60,8 @@ export function stepIcePhysics(stones, dt, options = {}) {
     activeStoneId = null,
     sweepIntensity = 0,
     polishedLanes = null,
+    dragScale = 1,
+    curlScale = 1,
     onCollision = null,
   } = options;
 
@@ -85,13 +87,13 @@ export function stepIcePhysics(stones, dt, options = {}) {
     const ux = s.vx / speed;
     const uy = s.vy / speed;
 
-    const decel = computeStribeckDrag(speed, localSweep);
+    const decel = computeStribeckDrag(speed, localSweep) * dragScale;
     const dv = Math.min(speed, decel * dt);
     s.vx -= ux * dv;
     s.vy -= uy * dv;
 
     const spinSign = Math.abs(s.omega) > 0.08 ? Math.sign(s.omega) : s.curlDir;
-    const curlAcc = computeCurlAcceleration(speed, spinSign, localSweep);
+    const curlAcc = computeCurlAcceleration(speed, spinSign, localSweep) * curlScale;
 
     // Lateral axis perpendicular to velocity: (-uy, ux)
     s.vx += -uy * curlAcc * dt;
@@ -197,10 +199,13 @@ export function stepIcePhysics(stones, dt, options = {}) {
  * Simulate the exact physics path of a proposed delivery, including first-impact collision deflection
  * vectors so the player sees both the shooter's roll and the struck stone's exit direction.
  */
-export function predictShotTrajectory(existingStones, team, aimAngleRad, weightPct, curlDir, sweepIntensity = 0) {
+export function predictShotTrajectory(existingStones, team, aimAngleRad, weightPct, curlDir, sweepIntensity = 0, rinkPhysics = null) {
   const clones = existingStones
     .filter((s) => !s.outOfPlay)
     .map((s) => ({ ...s, vx: 0, vy: 0, moving: false }));
+
+  const dragScale = rinkPhysics ? rinkPhysics.dragScale : 1;
+  const curlScale = rinkPhysics ? rinkPhysics.curlScale : 1;
 
   const speed = weightToDeliverySpeed(weightPct);
   const ghost = createStone(
@@ -228,6 +233,8 @@ export function predictShotTrajectory(existingStones, team, aimAngleRad, weightP
     const moving = stepIcePhysics(clones, dt, {
       activeStoneId: '__preview__',
       sweepIntensity,
+      dragScale,
+      curlScale,
       onCollision: (hit) => {
         if (!firstImpact && (hit.stoneA.id === '__preview__' || hit.stoneB.id === '__preview__')) {
           const target = hit.stoneA.id === '__preview__' ? hit.stoneB : hit.stoneA;

@@ -7,65 +7,29 @@ import { computeSweepLineBendMetrics } from './sweeping-melts-pebble-line.js';
 
 /** Query and cache all HUD DOM nodes once at startup. */
 export function bindHudElements() {
-  return {
-    modeLabel: document.getElementById('mode-label'),
-    scoreHeadRow: document.getElementById('score-head-row'),
-    rowRed: document.getElementById('row-red'),
-    rowYellow: document.getElementById('row-yellow'),
-    hammerRed: document.getElementById('hammer-red'),
-    hammerYellow: document.getElementById('hammer-yellow'),
-    stonesRed: document.getElementById('stones-red'),
-    stonesYellow: document.getElementById('stones-yellow'),
-    totalRed: document.getElementById('total-red'),
-    totalYellow: document.getElementById('total-yellow'),
-    hudEnd: document.getElementById('hud-end'),
-    hudTurn: document.getElementById('hud-turn'),
-    btnSound: document.getElementById('btn-sound'),
-    btnMode: document.getElementById('btn-mode'),
-    btnRestart: document.getElementById('btn-restart'),
-
-    // Floating arena banner & start ribbon
-    bannerToast: document.getElementById('banner-toast'),
-    bannerTitle: document.getElementById('banner-title'),
-    bannerSub: document.getElementById('banner-sub'),
-    startRibbon: document.getElementById('start-ribbon'),
-    btnPlayAI: document.getElementById('btn-play-ai'),
-    btnPlay2P: document.getElementById('btn-play-2p'),
-
-    // Skip's Broadcast Telemetry Dock (lower-right)
-    houseLeaderBadge: document.getElementById('house-leader-badge'),
-    houseRankList: document.getElementById('house-rank-list'),
-    fgzPill: document.getElementById('fgz-pill'),
-    sweepMeterBar: document.getElementById('sweep-meter-bar'),
-    sweepMeterText: document.getElementById('sweep-meter-text'),
-    presetButtonsWrap: document.getElementById('preset-buttons'),
-    btnSkipHint: document.getElementById('btn-skip-hint'),
-    dockTacticsTitle: document.getElementById('dock-tactics-title'),
-    tacticalPlanList: document.getElementById('tactical-plan-list'),
-    shotLogList: document.getElementById('shot-log-list'),
-
-    // Non-blocking End Complete card inside Telemetry Dock
-    dockPlaySection: document.getElementById('dock-play-section'),
-    dockEndCard: document.getElementById('dock-end-card'),
-    endCardTag: document.getElementById('end-card-tag'),
-    endCardTitle: document.getElementById('end-card-title'),
-    endCardSub: document.getElementById('end-card-sub'),
-    endCardScoreline: document.getElementById('end-card-scoreline'),
-    endCardStats: document.getElementById('end-card-stats'),
-    btnNextEnd: document.getElementById('btn-next-end'),
-
-    // Bottom Delivery Console
-    weightSlider: document.getElementById('weight-slider'),
-    weightReadout: document.getElementById('weight-readout'),
-    btnSpinCCW: document.getElementById('btn-spin-ccw'),
-    btnSpinCW: document.getElementById('btn-spin-cw'),
-    aimReadout: document.getElementById('aim-readout'),
-    staminaBar: document.getElementById('stamina-bar'),
-    staminaText: document.getElementById('stamina-text'),
-    btnDeliver: document.getElementById('btn-deliver'),
-    btnSweep: document.getElementById('btn-sweep'),
-    statusLive: document.getElementById('status'),
+  const byId = (id) => document.getElementById(id);
+  const ids = {
+    clubTitle: 'club-title', modeLabel: 'mode-label', scoreHeadRow: 'score-head-row',
+    rowRed: 'row-red', rowYellow: 'row-yellow', hammerRed: 'hammer-red', hammerYellow: 'hammer-yellow',
+    stonesRed: 'stones-red', stonesYellow: 'stones-yellow', totalRed: 'total-red', totalYellow: 'total-yellow',
+    hudEnd: 'hud-end', hudTurn: 'hud-turn', btnSound: 'btn-sound', btnRink: 'btn-rink', btnMode: 'btn-mode', btnRestart: 'btn-restart',
+    bannerToast: 'banner-toast', bannerTitle: 'banner-title', bannerSub: 'banner-sub',
+    startRibbon: 'start-ribbon', btnPlayAI: 'btn-play-ai', btnPlay2P: 'btn-play-2p',
+    houseLeaderBadge: 'house-leader-badge', houseRankList: 'house-rank-list', fgzPill: 'fgz-pill',
+    sweepMeterBar: 'sweep-meter-bar', sweepMeterText: 'sweep-meter-text',
+    presetButtonsWrap: 'preset-buttons', btnSkipHint: 'btn-skip-hint',
+    dockTacticsTitle: 'dock-tactics-title', tacticalPlanList: 'tactical-plan-list', shotLogList: 'shot-log-list',
+    dockPlaySection: 'dock-play-section', dockEndCard: 'dock-end-card',
+    endCardTag: 'end-card-tag', endCardTitle: 'end-card-title', endCardSub: 'end-card-sub',
+    endCardScoreline: 'end-card-scoreline', endCardStats: 'end-card-stats', btnNextEnd: 'btn-next-end',
+    weightSlider: 'weight-slider', weightReadout: 'weight-readout',
+    btnSpinCCW: 'btn-spin-ccw', btnSpinCW: 'btn-spin-cw', aimReadout: 'aim-readout',
+    staminaBar: 'stamina-bar', staminaText: 'stamina-text',
+    btnDeliver: 'btn-deliver', btnSweep: 'btn-sweep', statusLive: 'status',
   };
+  const out = {};
+  for (const [k, id] of Object.entries(ids)) out[k] = byId(id);
+  return out;
 }
 
 /** Synchronize scoreboard, telemetry dock, and delivery controls with current match state. */
@@ -73,7 +37,12 @@ export function renderHud(ui, state, onSelectPlan = null) {
   const redTotal = getTeamTotalScore(state.scores.red);
   const yellowTotal = getTeamTotalScore(state.scores.yellow);
 
-  ui.modeLabel.textContent = `${CLUB.sheetLabel} · ${state.mode === '1p' ? '1P vs Skip AI' : '2P Local'} · ${state.totalEnds}-End Match`;
+  const rink = state.rink;
+  if (ui.clubTitle && rink) ui.clubTitle.textContent = rink.clubName;
+  if (ui.btnRink && rink) ui.btnRink.textContent = rink.shortLabel;
+  const sheetTag = rink ? rink.sheetLabel : CLUB.sheetLabel;
+  const skipTag = rink && rink.rivalSkip ? rink.rivalSkip.name : 'Skip AI';
+  ui.modeLabel.textContent = `${sheetTag} · ${state.mode === '1p' ? `1P vs ${skipTag}` : '2P Local'} · ${state.totalEnds}-End Match`;
   ui.btnMode.textContent = state.mode === '1p' ? '1P vs AI' : '2P Local';
 
   syncScoreTableColumns(ui, state);

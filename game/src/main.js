@@ -14,6 +14,7 @@ import {
 } from './match-state.js';
 import { SheetRenderer } from './sheet-renderer.js';
 import { applyShowcaseScenario, readLaunchQuery } from './showcase-scenarios.js';
+import { CLUB_RINKS } from './rink-conditions-and-clubs.js';
 import { planSkipShot } from './skip-ai.js';
 import { compareSkipShotTradeoffs } from './skip-tactical-tradeoffs.js';
 import { SoundEngine } from './sound-engine.js';
@@ -65,7 +66,8 @@ function scheduleSkipAITurn() {
       state.stonesRemaining.yellow,
       state.stonesThrownInEnd,
       state.rng,
-      true
+      true,
+      state.rink
     );
     state.aimAngle = plan.aimAngle;
     state.weight = plan.weight;
@@ -100,7 +102,8 @@ function handleToggleSkipHint() {
       state.stonesRemaining[state.currentTeam],
       state.stonesThrownInEnd,
       state.rng,
-      false
+      false,
+      state.rink
     );
     state.banner = `SKIP HINT: ${state.skipHint.intent.toUpperCase()}`;
     state.bannerSub = `Recommended ${Math.round(state.skipHint.weight)}% · ${state.skipHint.curlDir < 0 ? 'Out-Turn (Q)' : 'In-Turn (E)'}`;
@@ -111,9 +114,9 @@ function handleToggleSkipHint() {
   syncAllUI();
 }
 
-function startNewMatch(mode) {
+function startNewMatch(mode, rinkId = state.rinkId || 'sheet3') {
   if (aiTimerId) clearTimeout(aiTimerId);
-  state = createMatchState(mode, launch.seed);
+  state = createMatchState(mode, launch.seed, rinkId);
   state.frozenShot = false;
   beginEnd(state);
   syncAllUI();
@@ -137,6 +140,13 @@ ui.btnPlayAI.addEventListener('click', () => {
 ui.btnPlay2P.addEventListener('click', () => {
   sound.unlock();
   startNewMatch('2p');
+});
+
+ui.btnRink.addEventListener('click', () => {
+  sound.unlock();
+  const idx = CLUB_RINKS.findIndex((r) => r.id === state.rinkId);
+  const next = CLUB_RINKS[(idx + 1) % CLUB_RINKS.length];
+  startNewMatch(state.mode, next.id);
 });
 
 ui.btnMode.addEventListener('click', () => {
@@ -282,6 +292,8 @@ function gameLoop(nowMs) {
           activeStoneId: state.activeStoneId,
           sweepIntensity: state.sweepIntensity,
           polishedLanes: state.polishedLanes,
+          dragScale: state.rink ? state.rink.dragScale : 1,
+          curlScale: state.rink ? state.rink.curlScale : 1,
           onCollision: (hit) => {
             sound.playGraniteCollision(hit.intensity);
             registerImpactJuice(state, hit);

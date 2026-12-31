@@ -8,6 +8,7 @@ import {
   resolveEndScoring,
 } from './curling-rules.js';
 import { createStone, predictShotTrajectory, weightToDeliverySpeed } from './ice-physics.js';
+import { getClubRinkById } from './rink-conditions-and-clubs.js';
 import { archivePolishLaneForEnd, recordSweepPolishMark } from './sweeping-melts-pebble-line.js';
 
 /** Deterministic Mulberry32 PRNG for repeatable AI and showcase matches. */
@@ -23,10 +24,13 @@ export function createSeededRng(seed = 1) {
 }
 
 /** Create a fresh Alderwick Curling Hall match state. */
-export function createMatchState(mode = '1p', seed = 1) {
+export function createMatchState(mode = '1p', seed = 1, rinkId = 'sheet3') {
+  const rink = getClubRinkById(rinkId);
   return {
     mode,
     seed,
+    rinkId: rink.id,
+    rink,
     rng: createSeededRng(seed),
     phase: 'title', // title | aiming | sliding | scoring | gameover
     end: 1,
@@ -132,7 +136,8 @@ export function deliverStoneFromHack(state, shotIntent = null) {
     state.aimAngle,
     state.weight,
     state.curlDir,
-    0
+    0,
+    state.rink
   );
   state.unsweptReferencePath = baseline.path;
 

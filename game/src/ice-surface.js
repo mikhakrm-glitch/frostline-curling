@@ -10,18 +10,23 @@ function hash2D(x, y) {
 }
 
 /** Build a cached high-resolution offscreen canvas of the pebbled curling sheet surface. */
-export function buildPebbledIceCanvas(pixelWidth = 1700, pixelHeight = 320) {
+export function buildPebbledIceCanvas(pixelWidth = 1700, pixelHeight = 320, rink = null) {
   const canvas = document.createElement('canvas');
   canvas.width = pixelWidth;
   canvas.height = pixelHeight;
   const ctx = canvas.getContext('2d');
 
+  const tintA = rink ? rink.iceTintA : '#d7ebf8';
+  const tintB = rink ? rink.iceTintB : '#e9f6fe';
+  const clubText = rink ? `${rink.clubName}  ·  ${rink.sheetLabel}` : `${CLUB.name}  ·  ${CLUB.sheetLabel}`;
+  const markColor = rink ? rink.iceWatermarkColor : 'rgba(25, 58, 102, 0.085)';
+
   // Deep translucent glacial ice base gradient
   const baseGrad = ctx.createLinearGradient(0, 0, pixelWidth, 0);
-  baseGrad.addColorStop(0.0, '#d7ebf8');
-  baseGrad.addColorStop(0.28, '#e4f3fc');
-  baseGrad.addColorStop(0.68, '#e9f6fe');
-  baseGrad.addColorStop(1.0, '#d6eaf8');
+  baseGrad.addColorStop(0.0, tintA);
+  baseGrad.addColorStop(0.28, tintB);
+  baseGrad.addColorStop(0.68, tintB);
+  baseGrad.addColorStop(1.0, tintA);
   ctx.fillStyle = baseGrad;
   ctx.fillRect(0, 0, pixelWidth, pixelHeight);
 
@@ -85,14 +90,14 @@ export function buildPebbledIceCanvas(pixelWidth = 1700, pixelHeight = 320) {
   const scaleX = pixelWidth / SHEET.length;
   const centerY = pixelHeight * 0.5;
   ctx.save();
-  ctx.fillStyle = 'rgba(25, 58, 102, 0.085)';
+  ctx.fillStyle = markColor;
   ctx.font = `800 ${Math.round(pixelHeight * 0.115)}px Georgia, "Times New Roman", serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(`${CLUB.name}  ·  ${CLUB.sheetLabel}`, scaleX * 14.5, centerY - pixelHeight * 0.01);
+  ctx.fillText(clubText, scaleX * 14.5, centerY - pixelHeight * 0.01);
 
   // Subtle decorative diamond emblem painted into mid-ice
-  ctx.strokeStyle = 'rgba(25, 58, 102, 0.09)';
+  ctx.strokeStyle = markColor;
   ctx.lineWidth = 2;
   const emX = scaleX * 14.5;
   ctx.beginPath();
@@ -107,20 +112,25 @@ export function buildPebbledIceCanvas(pixelWidth = 1700, pixelHeight = 320) {
   return canvas;
 }
 
-/** Build a cached seamless warm oiled-cedar wood pattern for rink walkways and boards. */
-export function buildCedarWoodCanvas(width = 256, height = 96) {
+/** Build a cached seamless warm oiled-timber pattern for rink walkways and boards. */
+export function buildCedarWoodCanvas(width = 256, height = 96, tone = 'cedar') {
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = '#3c2517';
+  const palettes = {
+    cedar: ['#442a1a', '#3b2416', '#4a2f1d', '#372013'],
+    pine: ['#28303b', '#202731', '#2c3643', '#1c232d'],
+    walnut: ['#2b2320', '#231c19', '#322825', '#1d1715'],
+    maple: ['#543a24', '#49311d', '#5c4128', '#412b19'],
+  };
+  const tones = palettes[tone] || palettes.cedar;
+  ctx.fillStyle = tones[1];
   ctx.fillRect(0, 0, width, height);
 
-  // Horizontal planks with alternating warm timber tones
   const planks = 4;
   const plankH = height / planks;
-  const tones = ['#442a1a', '#3b2416', '#4a2f1d', '#372013'];
 
   for (let p = 0; p < planks; p++) {
     const y0 = p * plankH;

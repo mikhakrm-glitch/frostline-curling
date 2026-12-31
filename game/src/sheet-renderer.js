@@ -1,11 +1,15 @@
 // Dual-view Alderwick Curling Hall renderer: full top-down sheet + synchronized 2.2x Hero House Cam.
 
 import { CLUB, MATCH, SHEET, STONE, TEAMS } from './constants.js';
+import {
+  renderActiveSweepTeam,
+  renderDelivererAtHack,
+  renderSkipCallingTarget,
+} from './curlers-and-brooms-renderer.js';
 import { isFreeGuardZoneActive, measureHouseStones } from './curling-rules.js';
 import { predictShotTrajectory } from './ice-physics.js';
 import { buildCedarWoodCanvas, buildPebbledIceCanvas } from './ice-surface.js';
 import {
-  renderDualSweepers,
   renderEndMeasurementCalipers,
   renderFrostAndImpacts,
   renderGraniteStones,
@@ -17,16 +21,26 @@ export class SheetRenderer {
   constructor(canvas) {
     this.canvas = canvas;
     this.ctx = canvas.getContext('2d');
-    this.iceCanvas = buildPebbledIceCanvas(1700, 320);
-    this.woodCanvas = buildCedarWoodCanvas(256, 96);
+    this.cachedRinkId = null;
+    this.iceCanvas = null;
+    this.woodCanvas = null;
     this.woodPattern = null;
 
     this.fullView = { scale: 1, offsetX: 0, offsetY: 0, x0: 0, y0: 0, w: 0, h: 0, bandH: 0 };
-    this.houseView = { scale: 1, offsetX: 0, offsetY: 0, x0: 0, y0: 0, w: 0, h: 0, worldMinX: 17.0, worldMaxX: 32.5 };
+    this.houseView = { scale: 1, offsetX: 0, offsetY: 0, x0: 0, y0: 0, w: 0, h: 0, worldMinX: 19.6, worldMaxX: 31.8 };
     this.viewport = { width: 0, height: 0, dpr: 1 };
   }
 
-  /** Recompute full-sheet and synchronized 2.2x House Cam viewports on resize. */
+  #ensureRinkTextures(rink) {
+    const id = rink ? rink.id : 'sheet3';
+    if (this.cachedRinkId === id && this.iceCanvas && this.woodPattern) return;
+    this.cachedRinkId = id;
+    this.iceCanvas = buildPebbledIceCanvas(1700, 320, rink);
+    this.woodCanvas = buildCedarWoodCanvas(256, 96, rink ? rink.woodTone : 'cedar');
+    this.woodPattern = this.ctx.createPattern(this.woodCanvas, 'repeat');
+  }
+
+  /** Recompute full-sheet and synchronized 2.6x Hero House Cam viewports on resize. */
   resize(telemetryDockWidthCss = 336) {
     const rect = this.canvas.getBoundingClientRect();
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -37,16 +51,13 @@ export class SheetRenderer {
       this.canvas.width = w;
       this.canvas.height = h;
     }
-    if (!this.woodPattern) {
-      this.woodPattern = this.ctx.createPattern(this.woodCanvas, 'repeat');
-    }
 
-    const padX = 18 * dpr;
-    const upperBandH = Math.round(h * 0.46);
-    const sheetMarginTop = 40 * dpr;
-    const sheetMarginBot = 24 * dpr;
+    const padX = 16 * dpr;
+    const upperBandH = Math.round(h * 0.355);
+    const sheetMarginTop = 44 * dpr;
+    const sheetMarginBot = 16 * dpr;
     const availFullW = w - padX * 2;
-    const availFullH = Math.max(110 * dpr, upperBandH - sheetMarginTop - sheetMarginBot);
+    const availFullH = Math.max(92 * dpr, upperBandH - sheetMarginTop - sheetMarginBot);
 
     const fullScale = Math.min(availFullW / SHEET.length, availFullH / SHEET.width);
     const fullSheetW = SHEET.length * fullScale;
@@ -67,18 +78,18 @@ export class SheetRenderer {
 
     const dockReserve = w > 760 * dpr ? (telemetryDockWidthCss + 24) * dpr : 18 * dpr;
     const houseX0 = padX;
-    const houseY0 = upperBandH + 10 * dpr;
-    const houseW = Math.max(260 * dpr, w - padX - dockReserve);
-    const houseH = Math.max(150 * dpr, h - houseY0 - 12 * dpr);
+    const houseY0 = upperBandH + 8 * dpr;
+    const houseW = Math.max(280 * dpr, w - padX - dockReserve);
+    const houseH = Math.max(180 * dpr, h - houseY0 - 10 * dpr);
 
-    const visibleWorldY = 5.75;
+    const visibleWorldY = 5.45;
     const houseHeaderH = 26 * dpr;
-    const innerH = houseH - houseHeaderH - 8 * dpr;
+    const innerH = houseH - houseHeaderH - 6 * dpr;
     const houseScale = innerH / visibleWorldY;
-    const worldSpanX = (houseW - 14 * dpr) / houseScale;
-    const worldMaxX = 32.15;
-    const worldMinX = Math.max(14.5, worldMaxX - worldSpanX);
-    const houseOffsetX = houseX0 + 7 * dpr - worldMinX * houseScale;
+    const worldSpanX = (houseW - 12 * dpr) / houseScale;
+    const worldMaxX = 31.85;
+    const worldMinX = Math.max(18.8, worldMaxX - worldSpanX);
+    const houseOffsetX = houseX0 + 6 * dpr - worldMinX * houseScale;
     const houseOffsetY = houseY0 + houseHeaderH + innerH * 0.5 - SHEET.centerY * houseScale;
 
     this.houseView = {
@@ -124,6 +135,7 @@ export class SheetRenderer {
   /** Render the complete Alderwick Curling Hall frame: upper full sheet + lower Hero House Close-Up. */
   render(state) {
     this.resize();
+    this.#ensureRinkTextures(state.rink);
     const { ctx, viewport, fullView } = this;
     const { width, height, dpr } = viewport;
 
@@ -138,10 +150,11 @@ export class SheetRenderer {
 
     ctx.clearRect(0, 0, width, height);
 
+    const rink = state.rink;
     const hallGrad = ctx.createLinearGradient(0, 0, 0, height);
-    hallGrad.addColorStop(0, '#1e1611');
-    hallGrad.addColorStop(0.46, '#16110e');
-    hallGrad.addColorStop(1, '#100d0b');
+    hallGrad.addColorStop(0, rink ? rink.hallBgTop : '#1e1611');
+    hallGrad.addColorStop(0.38, '#16110e');
+    hallGrad.addColorStop(1, rink ? rink.hallBgBot : '#100d0b');
     ctx.fillStyle = hallGrad;
     ctx.fillRect(0, 0, width, height);
 
@@ -180,20 +193,35 @@ export class SheetRenderer {
     ctx.lineTo(fv.x0 + fv.w, adjIceH);
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(229, 193, 124, 0.78)';
-    ctx.font = `700 ${9.5 * dpr}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.fillStyle = 'rgba(229, 193, 124, 0.85)';
+    ctx.font = `700 ${9 * dpr}px ui-sans-serif, system-ui, sans-serif`;
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
-    ctx.fillText('SHEET 2  ·  PRACTICE ICE', fv.x0 + 8 * dpr, adjIceH * 0.5);
+    const rink = state.rink;
+    const adjLabel = rink && rink.id === 'highland'
+      ? 'CAIRNGORM LOCH  ·  LANTERN BONSPIEL'
+      : rink && rink.id === 'arena'
+        ? 'FROST-EDGE ARENA  ·  CHAMPIONSHIP ICE'
+        : 'SHEET 2  ·  PRACTICE ICE';
+    ctx.fillText(adjLabel, fv.x0 + 8 * dpr, adjIceH * 0.5);
 
     ctx.textAlign = 'right';
-    ctx.fillStyle = 'rgba(214, 228, 244, 0.65)';
-    ctx.fillText(`ICE ${CLUB.iceSpeedSec}s  ·  ${CLUB.pebbleTempC}°C PEBBLE`, fv.x0 + fv.w - 6 * dpr, adjIceH * 0.5);
+    ctx.fillStyle = 'rgba(214, 228, 244, 0.76)';
+    const spd = rink ? rink.iceSpeedSec : CLUB.iceSpeedSec;
+    const temp = rink ? rink.pebbleTempC : CLUB.pebbleTempC;
+    const skipName = rink && rink.rivalSkip ? rink.rivalSkip.name.toUpperCase() : 'SKIP AI';
+    ctx.fillText(`ICE ${spd}s  ·  ${temp}°C PEBBLE  ·  VS ${skipName}`, fv.x0 + fv.w - 6 * dpr, adjIceH * 0.5);
 
     this.#drawWaitingStoneRack(ctx, fv.x0 + 12 * dpr, adjIceH + (fv.y0 - adjIceH) * 0.45, 'red', state.stonesRemaining.red, dpr);
     this.#drawWaitingStoneRack(ctx, fv.x0 + 12 * dpr, fv.y0 + fv.h + (fv.bandH - (fv.y0 + fv.h)) * 0.52, 'yellow', state.stonesRemaining.yellow, dpr);
 
-    ctx.fillStyle = 'rgba(212, 175, 106, 0.28)';
+    // Club bench & lantern accents along the right cedar walkway so top edges feel richly populated
+    ctx.fillStyle = 'rgba(223, 184, 108, 0.22)';
+    for (let lx = fv.x0 + 190 * dpr; lx < fv.x0 + fv.w - 40 * dpr; lx += 140 * dpr) {
+      ctx.fillRect(lx, fv.y0 + fv.h + 4 * dpr, 56 * dpr, 6 * dpr);
+    }
+
+    ctx.fillStyle = 'rgba(212, 175, 106, 0.34)';
     ctx.fillRect(0, fv.bandH - 1.5 * dpr, width, 1.5 * dpr);
     ctx.restore();
   }
@@ -298,7 +326,7 @@ export class SheetRenderer {
     ctx.font = `800 ${10.5 * dpr}px ui-sans-serif, system-ui, sans-serif`;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText('OVERHEAD HOUSE CAM  ·  2.2×  (CLICK HOUSE TO AIM)', hv.x0 + 11 * dpr, hv.y0 + hv.headerH * 0.52);
+    ctx.fillText('HERO HOUSE CAM  ·  2.6×  (CLICK HOUSE TO AIM)', hv.x0 + 11 * dpr, hv.y0 + hv.headerH * 0.52);
 
     const fgzActive = isFreeGuardZoneActive(state.stonesThrownInEnd + (state.phase === 'aiming' ? 1 : 0));
     let badgeText = house.team ? `SHOT ROCK: ${TEAMS[house.team].name} +${house.points}` : 'HOUSE OPEN';
@@ -341,10 +369,12 @@ export class SheetRenderer {
     this.#drawSkipHintLine(ctx, state, isZoomed);
     this.#drawComparePlanArc(ctx, state, isZoomed);
     this.#drawAimTrajectory(ctx, state, isZoomed);
-    renderEndMeasurementCalipers(ctx, state, isZoomed);
+    renderDelivererAtHack(ctx, state);
+    renderSkipCallingTarget(ctx, state, isZoomed);
     renderGraniteStones(ctx, state, isZoomed);
+    renderEndMeasurementCalipers(ctx, state, isZoomed);
     renderFrostAndImpacts(ctx, state, isZoomed);
-    renderDualSweepers(ctx, state, isZoomed);
+    renderActiveSweepTeam(ctx, state, isZoomed);
   }
 
   #drawPersistentPolishLanes(ctx, state, isZoomed) {
@@ -392,7 +422,7 @@ export class SheetRenderer {
       ctx.stroke();
 
       const lx = endPt.x - 0.15;
-      const ly = endPt.y - 0.44;
+      const ly = endPt.y - 0.56;
       ctx.fillStyle = 'rgba(20, 17, 15, 0.92)';
       ctx.strokeStyle = 'rgba(56, 189, 248, 0.88)';
       ctx.lineWidth = 0.025;
@@ -420,10 +450,11 @@ export class SheetRenderer {
 
     ctx.drawImage(this.iceCanvas, 0, 0, SHEET.length, SHEET.width);
 
-    // Subtle warm club pendant lamp pools reflected across the pebbled ice
+    // Subtle club pendant / lantern light pools reflected across the pebbled ice
+    const lampTint = state.rink ? state.rink.lampColor : 'rgba(255, 246, 224, 0.11)';
     for (const lampX of [6.5, 15.8, 25.5, SHEET.teeX]) {
       const lamp = ctx.createRadialGradient(lampX, SHEET.centerY, 0.15, lampX, SHEET.centerY, 3.2);
-      lamp.addColorStop(0, 'rgba(255, 246, 224, 0.11)');
+      lamp.addColorStop(0, lampTint);
       lamp.addColorStop(1, 'rgba(255, 246, 224, 0)');
       ctx.fillStyle = lamp;
       ctx.fillRect(lampX - 3.2, 0, 6.4, SHEET.width);
@@ -505,75 +536,54 @@ export class SheetRenderer {
     ctx.font = `800 ${isZoomed ? 0.24 : 0.31}px ui-sans-serif, system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'top';
-    ctx.fillText('HACK', SHEET.hackX, 0.14);
-    ctx.fillText('HOG', SHEET.nearHogX, 0.14);
-    ctx.fillText('FAR HOG', SHEET.farHogX, 0.14);
-    ctx.fillText('TEE', SHEET.teeX, 0.14);
-    ctx.fillText('BACK', SHEET.backX, 0.14);
+    for (const [lbl, lx] of [['HACK', SHEET.hackX], ['HOG', SHEET.nearHogX], ['FAR HOG', SHEET.farHogX], ['TEE', SHEET.teeX], ['BACK', SHEET.backX]]) {
+      ctx.fillText(lbl, lx, 0.14);
+    }
+  }
+
+  #tracePath(ctx, pts) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
   }
 
   #drawSkipHintLine(ctx, state, isZoomed) {
     if (!state.showSkipHint || !state.skipHint || state.phase !== 'aiming') return;
-    const pred = predictShotTrajectory(
-      state.stones,
-      state.currentTeam,
-      state.skipHint.aimAngle,
-      state.skipHint.weight,
-      state.skipHint.curlDir,
-      0
-    );
+    const h = state.skipHint;
+    const pred = predictShotTrajectory(state.stones, state.currentTeam, h.aimAngle, h.weight, h.curlDir, 0, state.rink);
     if (pred.path.length < 2) return;
-
     ctx.save();
     ctx.setLineDash([0.18, 0.16]);
     ctx.strokeStyle = 'rgba(250, 204, 21, 0.82)';
     ctx.lineWidth = isZoomed ? 0.065 : 0.075;
-    ctx.beginPath();
-    ctx.moveTo(pred.path[0].x, pred.path[0].y);
-    for (let i = 1; i < pred.path.length; i++) ctx.lineTo(pred.path[i].x, pred.path[i].y);
+    this.#tracePath(ctx, pred.path);
     ctx.stroke();
     ctx.restore();
   }
 
   #drawAimTrajectory(ctx, state, isZoomed) {
     if (state.phase !== 'aiming' || state.isAITurn) return;
-    const pred = predictShotTrajectory(
-      state.stones,
-      state.currentTeam,
-      state.aimAngle,
-      state.weight,
-      state.curlDir,
-      0
-    );
+    const pred = predictShotTrajectory(state.stones, state.currentTeam, state.aimAngle, state.weight, state.curlDir, 0, state.rink);
     if (pred.path.length < 2) return;
-
     const team = TEAMS[state.currentTeam];
     ctx.save();
     ctx.setLineDash([0.28, 0.18]);
     ctx.lineWidth = isZoomed ? 0.072 : 0.088;
     ctx.strokeStyle = team.primary;
     ctx.globalAlpha = 0.88;
-    ctx.beginPath();
-    ctx.moveTo(pred.path[0].x, pred.path[0].y);
-    for (let i = 1; i < pred.path.length; i++) ctx.lineTo(pred.path[i].x, pred.path[i].y);
+    this.#tracePath(ctx, pred.path);
     ctx.stroke();
-
     if (pred.firstImpact) {
       ctx.setLineDash([]);
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = '#fff';
       ctx.fillStyle = 'rgba(255, 255, 255, 0.25)';
       ctx.lineWidth = 0.045;
       ctx.beginPath();
       ctx.arc(pred.firstImpact.x, pred.firstImpact.y, 0.16, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-
-      if (pred.struckPath.length >= 2) {
-        this.#drawArrowPath(ctx, pred.struckPath, '#f59e0b', isZoomed ? 0.075 : 0.09);
-      }
-      if (pred.rollPath.length >= 2) {
-        this.#drawArrowPath(ctx, pred.rollPath, team.bright, isZoomed ? 0.068 : 0.082);
-      }
+      if (pred.struckPath.length >= 2) this.#drawArrowPath(ctx, pred.struckPath, '#f59e0b', isZoomed ? 0.075 : 0.09);
+      if (pred.rollPath.length >= 2) this.#drawArrowPath(ctx, pred.rollPath, team.bright, isZoomed ? 0.068 : 0.082);
     } else {
       ctx.setLineDash([]);
       ctx.fillStyle = team.glow;
@@ -583,7 +593,6 @@ export class SheetRenderer {
       ctx.arc(pred.finalX, pred.finalY, STONE.radius, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 0.04;
       ctx.beginPath();
@@ -602,19 +611,15 @@ export class SheetRenderer {
     ctx.fillStyle = color;
     ctx.lineWidth = width;
     ctx.globalAlpha = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) ctx.lineTo(pts[i].x, pts[i].y);
+    this.#tracePath(ctx, pts);
     ctx.stroke();
-
     const pPrev = pts[Math.max(0, pts.length - 2)];
     const pEnd = pts[pts.length - 1];
     const ang = Math.atan2(pEnd.y - pPrev.y, pEnd.x - pPrev.x);
-    const headLen = 0.28;
     ctx.beginPath();
     ctx.moveTo(pEnd.x, pEnd.y);
-    ctx.lineTo(pEnd.x - headLen * Math.cos(ang - 0.45), pEnd.y - headLen * Math.sin(ang - 0.45));
-    ctx.lineTo(pEnd.x - headLen * Math.cos(ang + 0.45), pEnd.y - headLen * Math.sin(ang + 0.45));
+    ctx.lineTo(pEnd.x - 0.28 * Math.cos(ang - 0.45), pEnd.y - 0.28 * Math.sin(ang - 0.45));
+    ctx.lineTo(pEnd.x - 0.28 * Math.cos(ang + 0.45), pEnd.y - 0.28 * Math.sin(ang + 0.45));
     ctx.closePath();
     ctx.fill();
     ctx.restore();
